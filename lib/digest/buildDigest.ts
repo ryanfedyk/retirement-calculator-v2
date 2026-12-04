@@ -329,7 +329,7 @@ export function buildDigest(input: BuildDigestInput): Digest {
   };
 
   // ── Plan reassurance — keyed off the HONEST odds, not just the median path ──
-  const plan = composePlan(mcSuccess, fiDate);
+  const plan = composePlan(mcSuccess, fiDate, fiYearBase, config.career_path.exit_year ?? null);
 
   // ── Things to keep in mind ──────────────────────────────────────────────────
   const keepInMind: string[] = [];
@@ -549,9 +549,22 @@ function composeEditorial(a: {
 /** Plain-language reassurance keyed off the Monte Carlo odds — the honest,
  *  sequence-risk-aware number — so the prose never oversells a shaky plan next to
  *  a low success rate. `health` is derived here for the UI chip color. */
-function composePlan(mcSuccess: number, fiDate: string | null): Digest["plan"] {
+function composePlan(mcSuccess: number, fiDate: string | null, fiYear: number | null, exitYear: number | null): Digest["plan"] {
   const pct = Math.round(mcSuccess * 100);
-  const fi = fiDate ? ` A fully-funded stop pencils out by ${fiDate}.` : "";
+  // The FI date is the EARLIEST you could fully stop — distinct from (and usually
+  // before) your chosen exit year. Frame it against the planned exit so it reads as
+  // "you're ahead of plan", never as a number that contradicts your exit year.
+  let fi = "";
+  if (fiDate) {
+    if (fiYear != null && exitYear != null && fiYear < exitYear) {
+      const n = exitYear - fiYear;
+      fi = ` You could reach a fully-funded stop as early as ${fiDate} — about ${n} year${n === 1 ? "" : "s"} before your planned ${exitYear} exit.`;
+    } else if (fiYear != null && exitYear != null && fiYear === exitYear) {
+      fi = ` A fully-funded stop lands right around your planned ${exitYear} exit.`;
+    } else {
+      fi = ` A fully-funded stop pencils out by ${fiDate}.`;
+    }
+  }
   if (mcSuccess >= 0.88) {
     return {
       health: "on-track",

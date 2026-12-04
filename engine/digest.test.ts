@@ -42,6 +42,27 @@ describe("buildDigest", () => {
     expect(d.portfolio.concentrationPct).toBeGreaterThan(0);
   });
 
+  it("frames the FI date relative to the planned exit (earliest stop, not a contradiction)", () => {
+    const snapshot = structuredClone(DEFAULT_SNAPSHOT);
+    snapshot.liquid_assets.cash_savings = 600_000;
+    snapshot.liquid_assets.vanguard_bridge = 900_000;
+    snapshot.retirement_assets.k401 = 2_200_000;
+    const config = structuredClone(DEFAULT_SIM_CONFIG);
+    config.birth_year = 1975;
+    const exitYear = new Date().getFullYear() + 6;
+    config.career_path.exit_year = exitYear;
+    config.career_path.exit_month = 2;
+    config.spending.monthly_lifestyle = 5000;
+    const d = buildDigest({ config, snapshot, quotes, liveConcentratedPrice: 198 });
+    // Funded well before the chosen exit → the FI date must read as "ahead of plan",
+    // never as a bare date that looks like it contradicts the exit year.
+    expect(d.fiDate).toBeTruthy();
+    const fiYear = Number(d.fiDate!.split(" ")[1]);
+    expect(fiYear).toBeLessThan(exitYear);
+    expect(d.plan.reassurance).toContain(`before your planned ${exitYear} exit`);
+    expect(d.plan.reassurance).not.toContain("pencils out by");
+  });
+
   it("flags heavy concentration and surfaces framing + a holdings note", () => {
     const d = buildDigest({ config: plan().config, snapshot: plan().snapshot, quotes, liveConcentratedPrice: 198 });
     expect(d.keepInMind.some((k) => k.includes("GOOG"))).toBe(true);

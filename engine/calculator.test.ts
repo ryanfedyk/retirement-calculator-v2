@@ -146,7 +146,14 @@ describe("ACA subsidy: coverage-year MAGI via convergence", () => {
     cfg.spending.monthly_lifestyle  = 5_000;
     cfg.spending.healthcare_premium = 2_000;     // unsubsidized $2k/mo
     cfg.income_profile.gross_annual_salary = 400_000; // high wages while working
-    cfg.career_path = { ...cfg.career_path, exit_year: YEAR + 1, use_sabbatical: false, use_jump: false, use_bridge: false };
+    // Exit TWO years out, not one, so there's a FULL working calendar year in the
+    // simulation before retirement regardless of what month the sim starts. With a
+    // one-year gap a sim that starts late in the year (e.g. December) only models a
+    // stub prior year (~1 month of wages), which understates the prior-year MAGI
+    // proxy and wrongly grants the single-pass run a subsidy too — making this a
+    // date-fragile fixture. The two-year gap pins the "prior year had high wages"
+    // premise the test depends on.
+    cfg.career_path = { ...cfg.career_path, exit_year: YEAR + 2, use_sabbatical: false, use_jump: false, use_bridge: false };
     return { snap, cfg };
   }
   const firstRetired = (t: ReturnType<typeof runSimulation>) => t.find((p) => p.currentPhase === "RETIRED")!;

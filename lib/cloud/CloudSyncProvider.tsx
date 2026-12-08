@@ -54,6 +54,11 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
   // Serialized last-persisted slice — lets us ignore transient changes (e.g.
   // livePrice) that don't affect the cloud document.
   const lastSerialized = useRef<string | null>(null);
+  // True only once the initial cloud load for the signed-in user has finished. We
+  // NEVER write before this, so a pre-load DEFAULT state on a fresh browser/device
+  // (notably digestPrefs.optIn=false) can't land a debounced save that clobbers the
+  // saved document — the bug that silently turned the daily-brief opt-in off.
+  const loadedRef = useRef(false);
 
   // ── Load on login / reset on logout ────────────────────────────────────────
   useEffect(() => {
@@ -72,12 +77,14 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
           });
         }
         uidRef.current = null;
+        loadedRef.current = true; // nothing to load; no doc to clobber (saves also need a uid)
         setReady(true);
         setStatus("idle");
         return;
       }
 
       uidRef.current = user.uid;
+      loadedRef.current = false; // block saves until this user's doc is loaded + hydrated
       setReady(false);
       try {
         const snap = await getDoc(doc(db, "users", user.uid));
@@ -112,7 +119,14 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
         // Offline or rules issue — fall back to whatever localStorage holds.
         console.error("[cloud] load failed", e);
       } finally {
-        if (!cancelled) setReady(true);
+        if (!cancelled) {
+          // The load (and any hydrate/default setState it triggered) is done. Any
+          // save it would have fired was gated by loadedRef, so clear the one-shot
+          // skip too — the first real user change after this must persist.
+          skipNextSave.current = false;
+          loadedRef.current = true;
+          setReady(true);
+        }
       }
     }
 
@@ -128,6 +142,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
 
     const unsub = useFinancialStore.subscribe((state) => {
       if (!uidRef.current) return; // not signed in
+      if (!loadedRef.current) return; // initial cloud load not finished — never write pre-load state
 
       const slice = { profile: state.profile, config: state.config, snapshot: state.snapshot, baseline: state.baseline, scenarios: state.scenarios, activeScenarioId: state.activeScenarioId, primaryScenarioId: state.primaryScenarioId, planHistory: state.planHistory, digestPrefs: state.digestPrefs };
       const serialized = JSON.stringify(slice);

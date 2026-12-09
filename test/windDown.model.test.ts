@@ -2,8 +2,12 @@ import { describe, it, expect } from "vitest";
 import {
   AMI, buildContext, applyPreset, computeWeek, computeStats, computeTheme,
   validateRelief, buildSummary, isPristine, isLegacyShape, DEFAULT_WIND_DOWN,
-  type WindDownState,
+  overlayMarkers, computeCell, DEFAULT_LAYERS,
+  type WindDownState, type WindDownLayers, type Marker,
 } from "@/lib/windDown/model";
+
+const ALL_ON: WindDownLayers = { life: true, promo: true, reviews: true, vests: true };
+const ALL_OFF: WindDownLayers = { life: false, promo: false, reviews: false, vests: false };
 
 const NOW = 2026;
 const EXIT = 2029;
@@ -149,6 +153,62 @@ describe("state helpers", () => {
     expect(isLegacyShape({ primaryLeave: "primary" } as never)).toBe(true);
     expect(isLegacyShape({ exitTarget: "clean" } as never)).toBe(true);
     expect(isLegacyShape(baseline() as never)).toBe(false);
+  });
+});
+
+describe("overlayMarkers — multiple events per week", () => {
+  const ctx = buildContext(EXIT, baseline(), NOW);
+  const st = baseline();
+  const labels = (ms: Marker[]) => ms.map((m) => m.label);
+
+  it("March (E-2) carries promo + perf review together", () => {
+    const ms = overlayMarkers(ctx, st, ALL_ON, 2027, 2, 1);
+    expect(labels(ms)).toEqual(expect.arrayContaining(["Promo season", "Perf calibration"]));
+  });
+  it("layers off → no rhythm markers", () => {
+    expect(overlayMarkers(ctx, st, ALL_OFF, 2027, 2, 1)).toHaveLength(0);
+  });
+  it("a manager transition timed in a promo month shows alongside promo", () => {
+    const mgrMar: WindDownState = { ...st, managerAMI: AMI(2027, 2) };
+    const mctx = buildContext(EXIT, mgrMar, NOW);
+    const ms = overlayMarkers(mctx, mgrMar, ALL_ON, 2027, 2, 1);
+    expect(labels(ms)).toEqual(expect.arrayContaining(["Manager transition", "Promo season"]));
+  });
+  it("no overlays during a vacation, leave, or after exit", () => {
+    expect(overlayMarkers(ctx, st, ALL_ON, 2027, 5, 1)).toHaveLength(0);  // summer break
+    expect(overlayMarkers(ctx, st, ALL_ON, 2028, 10, 1)).toHaveLength(0); // on medical leave (Oct E-1)
+    expect(overlayMarkers(ctx, st, ALL_ON, 2029, 6, 1)).toHaveLength(0);  // post-exit
+  });
+});
+
+describe("computeCell — base + stacked markers", () => {
+  const ctx = buildContext(EXIT, baseline(), NOW);
+  const st = baseline();
+
+  it("stacks the primary note plus distinct overlays, de-duped by topic", () => {
+    const cell = computeCell(ctx, st, ALL_ON, 2027, 2, 1); // March wk1 = promo
+    expect(cell.base).toBe("friction");
+    expect(cell.markers[0].label).toBe("Promo season");
+    expect(cell.markers[0].editable).toBe(true);
+    // the promo overlay is de-duped against the identical primary; perf review remains
+    expect(cell.markers.map((m) => m.label)).toContain("Perf calibration");
+    expect(cell.markers.filter((m) => m.label === "Promo season")).toHaveLength(1);
+  });
+  it("appends life-event markers passed in as extras", () => {
+    const life: Marker[] = [{ key: "b", label: "Maya turns 12", icon: "🎂", energy: "life" }];
+    const cell = computeCell(ctx, st, ALL_ON, 2027, 6, 2, life); // a quiet summer-ish week
+    expect(cell.markers.some((m) => m.energy === "life" && m.label === "Maya turns 12")).toBe(true);
+  });
+  it("a single quiet week still yields exactly one (primary) marker", () => {
+    const cell = computeCell(ctx, st, ALL_OFF, 2027, 9, 1); // Oct wk1, layers off
+    expect(cell.markers).toHaveLength(1);
+  });
+});
+
+describe("layers default", () => {
+  it("life off, work rhythm on", () => {
+    expect(DEFAULT_LAYERS).toEqual({ life: false, promo: true, reviews: true, vests: true });
+    expect(DEFAULT_WIND_DOWN.layers).toEqual(DEFAULT_LAYERS);
   });
 });
 

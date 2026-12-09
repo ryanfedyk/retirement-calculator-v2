@@ -1,7 +1,7 @@
 "use client";
 import { ArrowLeft } from "lucide-react";
 import { R, SERIF } from "./reclaimTheme";
-import { TOOLS, toolIsFill, ForecastingToolBody, type ToolId } from "./ForecastingHub";
+import { TOOLS, toolIsFill, toolIsWide, ForecastingToolBody, type ToolId } from "./ForecastingHub";
 
 /**
  * A launched forecasting tool as a header-preserving SUBPAGE (desktop). Unlike
@@ -13,12 +13,14 @@ import { TOOLS, toolIsFill, ForecastingToolBody, type ToolId } from "./Forecasti
 export default function ForecastingSubpage({ id, onBack }: { id: ToolId; onBack: () => void }) {
   const meta = TOOLS.find((t) => t.id === id)!;
   const fill = toolIsFill(id);
+  const wide = toolIsWide(id);
+  const colMax = wide ? "none" : 1040;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, background: R.ground }}>
       {/* Back + title bar */}
       <div style={{ flexShrink: 0, padding: "16px 32px 12px", borderBottom: `1px solid ${R.lineSoft}` }}>
-        <div style={{ maxWidth: 1040, margin: "0 auto", display: "flex", alignItems: "center", gap: 14 }}>
+        <div style={{ maxWidth: colMax, margin: "0 auto", display: "flex", alignItems: "center", gap: 14 }}>
           <button onClick={onBack} style={{
             display: "inline-flex", alignItems: "center", gap: 7, padding: "8px 14px", borderRadius: 12,
             border: `1px solid ${R.line}`, background: R.card, color: R.inkSoft, fontSize: 13, fontWeight: 600, cursor: "pointer", flexShrink: 0,
@@ -35,7 +37,7 @@ export default function ForecastingSubpage({ id, onBack }: { id: ToolId; onBack:
       <div style={fill
         ? { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", padding: "16px 32px 20px" }
         : { flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "24px 32px 40px" }}>
-        <div style={{ maxWidth: 1040, margin: "0 auto", width: "100%", ...(fill ? { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column" } : {}) }}>
+        <div style={{ maxWidth: colMax, margin: "0 auto", width: "100%", ...(fill ? { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column" } : {}) }}>
           <ForecastingToolBody id={id} />
         </div>
       </div>

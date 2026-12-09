@@ -367,8 +367,15 @@ export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number,
 export interface WindDownStats { counts: Record<EnergyState, number>; total: number; pct: Record<EnergyState, number>; }
 export function computeStats(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers = DEFAULT_LAYERS): WindDownStats {
   const counts: Record<EnergyState, number> = { protected: 0, coast: 0, flow: 0, friction: 0 };
-  for (const y of ctx.years) for (let m = 0; m < 12; m++) for (let wk = 1; wk <= 4; wk++) counts[computeCell(ctx, st, layers, y, m, wk).base]++;
-  const total = ctx.years.length * 48;
+  let total = 0;
+  // Count only working-window weeks (up to and including the exit). Post-exit
+  // retirement weeks are "life after work", not protected off-ramp time, so they
+  // don't inflate the Protected tally or the denominator.
+  for (const y of ctx.years) for (let m = 0; m < 12; m++) for (let wk = 1; wk <= 4; wk++) {
+    const cell = computeCell(ctx, st, layers, y, m, wk);
+    if (cell.retired) continue;
+    counts[cell.base]++; total++;
+  }
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
   return { counts, total, pct: { protected: pct(counts.protected), coast: pct(counts.coast), flow: pct(counts.flow), friction: pct(counts.friction) } };
 }

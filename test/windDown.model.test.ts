@@ -117,11 +117,19 @@ describe("computeWeek — the energy map", () => {
 });
 
 describe("computeStats", () => {
-  it("counts every week; buckets sum to the total", () => {
+  it("counts working weeks (buckets sum to total) and excludes post-exit retirement", () => {
     const ctx = buildContext(EXIT, baseline(), NOW);
     const s = computeStats(ctx, baseline());
-    expect(s.total).toBe(ctx.years.length * 48);
     expect(s.counts.protected + s.counts.coast + s.counts.flow + s.counts.friction).toBe(s.total);
+    expect(s.total).toBeGreaterThan(0);
+    expect(s.total).toBeLessThan(ctx.years.length * 48); // post-exit weeks are not counted
+  });
+  it("does not count retirement weeks as protected", () => {
+    const ctx = buildContext(EXIT, baseline(), NOW);
+    const full = ctx.years.length * 48;
+    const s = computeStats(ctx, baseline());
+    // the ~8 post-exit months of the exit year (May–Dec) are excluded
+    expect(full - s.total).toBeGreaterThanOrEqual(28);
   });
 });
 

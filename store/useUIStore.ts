@@ -34,6 +34,10 @@ export const useUIStore = create<{
    *  scenario lands you where you left it. */
   viewByScenario: Record<string, "financial" | "forecasting">;
   setScenarioView: (id: string, v: "financial" | "forecasting") => void;
+  /** The launched Reclaim tool per scenario (null = the hub of cards). Persisted
+   *  so refreshing inside a tool (e.g. the Wind-Down Studio) keeps you there. */
+  forecastToolByScenario: Record<string, string | null>;
+  setForecastToolForScenario: (id: string, tool: string | null) => void;
   /** Desktop only: whether the "Scenario plan" side panel is expanded. Collapsed
    *  by default (transient) — opened from the side rail or the levers card. */
   planPanelOpen: boolean;
@@ -62,6 +66,8 @@ export const useUIStore = create<{
       setCompareOpen: (v) => set({ compareOpen: v }),
       viewByScenario: {},
       setScenarioView: (id, v) => set((s) => ({ viewByScenario: { ...s.viewByScenario, [id]: v } })),
+      forecastToolByScenario: {},
+      setForecastToolForScenario: (id, tool) => set((s) => ({ forecastToolByScenario: { ...s.forecastToolByScenario, [id]: tool } })),
       planPanelOpen: false,
       setPlanPanelOpen: (v) => set({ planPanelOpen: v }),
       dollarMode: "today",
@@ -75,7 +81,7 @@ export const useUIStore = create<{
       storage: createJSONStorage(() => localStorage),
       // The durable preferences persist (money basis, mobile's open scenario, and
       // the per-scenario last view); transient overlay/report/compare flags do not.
-      partialize: (s) => ({ dollarMode: s.dollarMode, scenarioOpen: s.scenarioOpen, viewByScenario: s.viewByScenario }),
+      partialize: (s) => ({ dollarMode: s.dollarMode, scenarioOpen: s.scenarioOpen, viewByScenario: s.viewByScenario, forecastToolByScenario: s.forecastToolByScenario }),
     },
   ),
 );

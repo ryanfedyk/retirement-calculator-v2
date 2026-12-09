@@ -54,9 +54,12 @@ export default function DashboardShell() {
   const isMobile = useIsMobile();
   const prices = useLivePrices({ enabled: !isMobile });
   // The forecasting tool open as a header-preserving subpage (desktop). Null =
-  // the hub of cards. Cleared whenever you leave the forecasting view.
-  const [forecastTool, setForecastTool] = useState<ToolId | null>(null);
-  useEffect(() => { if (appView !== "forecasting") setForecastTool(null); }, [appView]);
+  // the hub of cards. Persisted per scenario (useUIStore) so a refresh inside a
+  // tool keeps you there; cleared whenever you leave the forecasting view.
+  const forecastTool = useUIStore((s) => (s.forecastToolByScenario[activeScenarioId] ?? null) as ToolId | null);
+  const setForecastToolForScenario = useUIStore((s) => s.setForecastToolForScenario);
+  const setForecastTool = (t: ToolId | null) => setForecastToolForScenario(activeScenarioId, t);
+  useEffect(() => { if (appView !== "forecasting" && forecastTool) setForecastTool(null); }, [appView]); // eslint-disable-line react-hooks/exhaustive-deps
   // Capture a monthly snapshot of the primary plan for the Finances history trail.
   useMonthlyPlanSnapshot(prices.livePrices);
 

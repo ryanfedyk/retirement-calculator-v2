@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Anchor, Sparkles, Wind, ArrowUpRight, type LucideIcon } from "lucide-react";
-import MacroSeasonsTimeline from "@/components/MacroSeasonsTimeline";
+import WindDownStudio from "./WindDownStudio";
 import ReclaimedTimeCalculator from "@/components/ReclaimedTimeCalculator";
 import ReclaimJourney from "./ReclaimJourney";
 import ToolStage from "./ToolStage";
@@ -20,7 +20,7 @@ type Tool = {
 };
 
 export const TOOLS: Tool[] = [
-  { id: "seasons", label: "Wind-down", title: "The Wind-Down", blurb: "How work winds down — the seasons of easing out of the job, and just where you stand today.", icon: Anchor,   accent: R.sea },
+  { id: "seasons", label: "Wind-down", title: "The Wind-Down Studio", blurb: "Map the last years of work week by week — place leave and vacations, model a role change, and design out the draining work.", icon: Anchor,   accent: R.sea },
   { id: "reclaim", label: "Gains",     title: "The Time You Get Back", blurb: "The prime-time weeks you gain back — a clear picture of what stepping away sooner returns to you.", icon: Wind,     accent: R.gold },
   { id: "design",  label: "Retirement", title: "Design Your Retirement", blurb: "Compose the days, gather the year, and design your retirement life on the far side of work.", icon: Sparkles, accent: R.accent },
 ];
@@ -32,7 +32,7 @@ export const toolIsFill = (id: ToolId) => id === "design";
 /** Render a launched tool's body — shared by the mobile overlay and the desktop
  *  subpage so both stay in sync. */
 export function ForecastingToolBody({ id }: { id: ToolId }) {
-  if (id === "seasons") return <MacroSeasonsTimeline />;
+  if (id === "seasons") return <WindDownStudio />;
   if (id === "reclaim") return <ReclaimedTimeCalculator />;
   return <ReclaimJourney framed />;
 }

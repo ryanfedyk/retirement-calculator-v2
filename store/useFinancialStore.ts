@@ -12,6 +12,7 @@ import {
   type UserProfile,
 } from "@/config/sharedConfig";
 import type { DigestPrefs } from "@/lib/digest/schedule";
+import { DEFAULT_WIND_DOWN, type WindDownState } from "@/lib/windDown/model";
 
 const DEFAULT_DIGEST_PREFS: DigestPrefs = { optIn: false, hour: 7, tz: "", email: "" };
 
@@ -85,6 +86,8 @@ export interface HorizonState {
   /** Weekday-morning email brief preferences (synced to Firestore; the send route
    *  reads them server-side). */
   digestPrefs: DigestPrefs;
+  /** Wind-Down Studio: the editable energy-map choices + cell overrides (synced). */
+  windDown: WindDownState;
 }
 
 interface FinancialStore extends HorizonState {
@@ -167,6 +170,10 @@ interface FinancialStore extends HorizonState {
   hydrate: (state: Partial<HorizonState>) => void;
   /** Update the weekday-morning brief preferences (opt-in, send hour, timezone, email). */
   updateDigestPrefs: (updates: Partial<DigestPrefs>) => void;
+  /** Replace the Wind-Down Studio state (preset switch, edits, etc.). */
+  setWindDown: (next: WindDownState) => void;
+  /** Reset the Wind-Down Studio to defaults. */
+  resetWindDown: () => void;
 }
 
 /** Union two history series by point id (monthly points share one id per month;
@@ -314,6 +321,7 @@ export const useFinancialStore = create<FinancialStore>()(
       primaryScenarioId: seed.activeScenarioId,
       planHistory: [],
       digestPrefs: { ...DEFAULT_DIGEST_PREFS },
+      windDown: { ...DEFAULT_WIND_DOWN },
       livePrice: 0,
 
       updateProfile: (updates) =>
@@ -644,6 +652,9 @@ export const useFinancialStore = create<FinancialStore>()(
       updateDigestPrefs: (updates) =>
         set((s) => ({ digestPrefs: { ...DEFAULT_DIGEST_PREFS, ...s.digestPrefs, ...updates } })),
 
+      setWindDown: (next) => set(() => ({ windDown: next })),
+      resetWindDown: () => set(() => ({ windDown: { ...DEFAULT_WIND_DOWN } })),
+
       hydrate: (state) =>
         set((s) => {
           const profile = state.profile ?? s.profile;
@@ -672,7 +683,8 @@ export const useFinancialStore = create<FinancialStore>()(
             ? state.primaryScenarioId! : activeScenarioId;
           const planHistory = mergeHistory(state.planHistory ?? [], s.planHistory ?? []);
           const digestPrefs = { ...DEFAULT_DIGEST_PREFS, ...s.digestPrefs, ...state.digestPrefs };
-          return { profile, snapshot: state.snapshot ?? s.snapshot, baseline, scenarios, activeScenarioId, primaryScenarioId, planHistory, digestPrefs, config };
+          const windDown = state.windDown ? { ...DEFAULT_WIND_DOWN, ...state.windDown } : s.windDown;
+          return { profile, snapshot: state.snapshot ?? s.snapshot, baseline, scenarios, activeScenarioId, primaryScenarioId, planHistory, digestPrefs, windDown, config };
         }),
       };
     },
@@ -683,7 +695,7 @@ export const useFinancialStore = create<FinancialStore>()(
       partialize: (s) => ({
         profile: s.profile, snapshot: s.snapshot, baseline: s.baseline, config: s.config,
         scenarios: s.scenarios, activeScenarioId: s.activeScenarioId, primaryScenarioId: s.primaryScenarioId,
-        planHistory: s.planHistory, digestPrefs: s.digestPrefs,
+        planHistory: s.planHistory, digestPrefs: s.digestPrefs, windDown: s.windDown,
       }),
       migrate: (persisted: unknown) => {
         const p = persisted as Partial<HorizonState> & { config?: SimulationConfiguration };

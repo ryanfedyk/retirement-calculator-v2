@@ -29,6 +29,10 @@ export const TOOLS: Tool[] = [
  *  are simple scrolling columns. */
 export const toolIsFill = (id: ToolId) => id === "design";
 
+/** The Wind-Down Studio is a wide week-by-week grid — let it fill the available
+ *  width on desktop rather than sit in the narrower reading column. */
+export const toolIsWide = (id: ToolId) => id === "seasons";
+
 /** Render a launched tool's body — shared by the mobile overlay and the desktop
  *  subpage so both stay in sync. */
 export function ForecastingToolBody({ id }: { id: ToolId }) {

@@ -55,6 +55,9 @@ export interface WindDownLayers {
 }
 export const DEFAULT_LAYERS: WindDownLayers = { life: false, promo: true, reviews: true, vests: true };
 
+/** A user-created item spanning one or more weeks, independent of the presets. */
+export interface CustomItem { id: string; label: string; energy: EnergyState; startAWI: number; endAWI: number; }
+
 export interface WindDownState {
   activePreset: string;      // preset key, or "custom"
   switchAMI: number;         // team / role change (engaged-flow envelope); -1 = off
@@ -65,6 +68,7 @@ export interface WindDownState {
   exitAMI: number;           // exit month; -1 = derive (April of the plan's exit year)
   ltd: boolean;              // end on a long-term-disability taper rather than a hard stop
   layers: WindDownLayers;    // which overlay markers the grid shows
+  items: CustomItem[];       // user-created multi-week items (outside the presets)
   overrides: Record<string, { type: EnergyState; note: string }>; // `${y}-${m}-${wk}`
   themes: Record<string, string>;                                  // `${y}-${m}`
 }
@@ -75,6 +79,19 @@ export const amiYear = (a: number) => Math.floor(a / 12);
 export const amiMonth = (a: number) => ((a % 12) + 12) % 12;
 export const formatAMI = (a: number) => (a < 0 ? "Off" : `${MONTHS[amiMonth(a)]} ${amiYear(a)}`);
 
+// Absolute week index: 4 weeks per month, so multi-week items span a simple range.
+export const AWI = (year: number, monthIdx: number, wk: number) => AMI(year, monthIdx) * 4 + (wk - 1);
+export const awiYear = (w: number) => amiYear(Math.floor(w / 4));
+export const awiMonth = (w: number) => amiMonth(Math.floor(w / 4));
+export const awiWk = (w: number) => (((w % 4) + 4) % 4) + 1;
+export const formatAWI = (w: number) => `${MONTHS[awiMonth(w)]} ${awiYear(w)} · wk ${awiWk(w)}`;
+
+// Energy severity, most-severe first — a week takes the colour of its worst grading.
+export const SEVERITY: Record<EnergyState, number> = { friction: 3, flow: 2, coast: 1, protected: 0 };
+export function mostSevere(energies: EnergyState[]): EnergyState {
+  return energies.reduce<EnergyState>((a, b) => (SEVERITY[b] > SEVERITY[a] ? b : a), energies[0] ?? "coast");
+}
+
 export const RELIEF_MONTHS = 3;
 export const MANAGER_MONTHS = 2;
 
@@ -83,6 +100,7 @@ export const DEFAULT_WIND_DOWN: WindDownState = {
   switchAMI: -1, managerAMI: -1, leaveStartAMI: -1, leaveMonths: 6,
   reliefStartAMI: -1, exitAMI: -1, ltd: false,
   layers: { ...DEFAULT_LAYERS },
+  items: [],
   overrides: {}, themes: {},
 };
 
@@ -94,7 +112,7 @@ export function isLegacyShape(st: Partial<WindDownState> & Record<string, unknow
 /** True when the studio is untouched (safe to seed the baseline scenario onto). */
 export function isPristine(st: WindDownState): boolean {
   return st.switchAMI < 0 && st.managerAMI < 0 && st.leaveStartAMI < 0 && st.reliefStartAMI < 0
-    && st.exitAMI < 0 && !st.ltd
+    && st.exitAMI < 0 && !st.ltd && (st.items?.length ?? 0) === 0
     && Object.keys(st.overrides).length === 0 && Object.keys(st.themes).length === 0;
 }
 
@@ -286,8 +304,17 @@ export function overlayMarkers(ctx: WindDownContext, st: WindDownState, layers: 
   return out;
 }
 
-/** The full cell: base energy + the primary note + overlay markers + any extra
- *  (life-event) markers passed in. De-dupes an overlay that equals the primary. */
+/** User-created items (any energy) that cover a given week. */
+export function customMarkers(st: WindDownState, y: number, m: number, wk: number): Marker[] {
+  const w = AWI(y, m, wk);
+  return (st.items ?? [])
+    .filter((it) => { const lo = Math.min(it.startAWI, it.endAWI), hi = Math.max(it.startAWI, it.endAWI); return w >= lo && w <= hi; })
+    .map((it) => ({ key: `item-${it.id}`, label: it.label || "Item", energy: it.energy }));
+}
+
+/** The full cell: base energy + the primary note + overlay markers + custom items
+ *  + any extra (life-event) markers. The base takes the MOST SEVERE grading among
+ *  all energy markers (life excluded) — unless the week was explicitly set. */
 export function computeCell(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers, y: number, m: number, wk: number, extra: Marker[] = []): CellModel {
   const w = computeWeek(ctx, st, y, m, wk);
   const markers: Marker[] = [{ key: "primary", label: w.note, energy: w.type, milestone: w.isMilestone, editable: true }];
@@ -297,8 +324,12 @@ export function computeCell(ctx: WindDownContext, st: WindDownState, layers: Win
     if (ov.topic && ptopic && ov.topic === ptopic) continue; // don't repeat what the primary already conveys
     markers.push(ov);
   }
+  for (const c of customMarkers(st, y, m, wk)) markers.push(c);
   for (const ex of extra) markers.push(ex);
-  return { base: w.type, markers, isOverride: !!w.isOverride, retired: !!w.isRetired };
+
+  const energies = markers.filter((mk) => mk.energy !== "life").map((mk) => mk.energy as EnergyState);
+  const base = w.isOverride ? w.type : mostSevere(energies);
+  return { base, markers, isOverride: !!w.isOverride, retired: !!w.isRetired };
 }
 
 export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number, m: number): string {
@@ -334,9 +365,9 @@ export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number,
 
 // ── Stats ─────────────────────────────────────────────────────────────────
 export interface WindDownStats { counts: Record<EnergyState, number>; total: number; pct: Record<EnergyState, number>; }
-export function computeStats(ctx: WindDownContext, st: WindDownState): WindDownStats {
+export function computeStats(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers = DEFAULT_LAYERS): WindDownStats {
   const counts: Record<EnergyState, number> = { protected: 0, coast: 0, flow: 0, friction: 0 };
-  for (const y of ctx.years) for (let m = 0; m < 12; m++) for (let wk = 1; wk <= 4; wk++) counts[computeWeek(ctx, st, y, m, wk).type]++;
+  for (const y of ctx.years) for (let m = 0; m < 12; m++) for (let wk = 1; wk <= 4; wk++) counts[computeCell(ctx, st, layers, y, m, wk).base]++;
   const total = ctx.years.length * 48;
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
   return { counts, total, pct: { protected: pct(counts.protected), coast: pct(counts.coast), flow: pct(counts.flow), friction: pct(counts.friction) } };
@@ -397,6 +428,7 @@ export function buildSummary(ctx: WindDownContext, st: WindDownState): string {
     `Protected ${stats.pct.protected}% · Engaged flow ${stats.pct.flow}% · Friction ${stats.pct.friction}% · Coast ${stats.pct.coast}%`,
     "",
   ];
+  if (st.items?.length) lines.splice(3, 0, `Custom items: ${st.items.map((it) => `${it.label} (${formatAWI(it.startAWI)} → ${formatAWI(it.endAWI)}, ${it.energy})`).join("; ")}`);
   for (const y of ctx.years) {
     lines.push(`=== ${y} ===`);
     for (let m = 0; m < 12; m++) {

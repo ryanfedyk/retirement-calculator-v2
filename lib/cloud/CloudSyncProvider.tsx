@@ -144,7 +144,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
       if (!uidRef.current) return; // not signed in
       if (!loadedRef.current) return; // initial cloud load not finished — never write pre-load state
 
-      const slice = { profile: state.profile, config: state.config, snapshot: state.snapshot, baseline: state.baseline, scenarios: state.scenarios, activeScenarioId: state.activeScenarioId, primaryScenarioId: state.primaryScenarioId, planHistory: state.planHistory, digestPrefs: state.digestPrefs };
+      const slice = { profile: state.profile, config: state.config, snapshot: state.snapshot, baseline: state.baseline, scenarios: state.scenarios, activeScenarioId: state.activeScenarioId, primaryScenarioId: state.primaryScenarioId, planHistory: state.planHistory, digestPrefs: state.digestPrefs, windDown: state.windDown };
       const serialized = JSON.stringify(slice);
       // Ignore changes that don't touch the persisted slice (e.g. livePrice).
       if (serialized === lastSerialized.current) return;
@@ -171,6 +171,7 @@ export function CloudSyncProvider({ children }: { children: ReactNode }) {
             primaryScenarioId: state.primaryScenarioId,
             planHistory: state.planHistory,
             digestPrefs: state.digestPrefs,
+            windDown: state.windDown,
             updatedAt: serverTimestamp(),
           // merge so server-managed fields (e.g. digestState written by the brief
           // send route) survive client saves; the client still overwrites all of

@@ -1,28 +1,34 @@
 "use client";
 import { useMemo, useState, useEffect, useRef } from "react";
-import { Sparkles, Loader2, RotateCcw, Copy, Check, SlidersHorizontal, ChevronDown, CalendarDays } from "lucide-react";
+import { Sparkles, Loader2, RotateCcw, Copy, Check, SlidersHorizontal, X, CalendarDays } from "lucide-react";
 import { useFinancialStore } from "@/store/useFinancialStore";
 import { useMacroSeasons } from "@/hooks/useMacroSeasons";
 import { useLivePrices } from "@/hooks/useLivePrices";
 import { useIsMobile } from "@/hooks/useIsMobile";
+import { useHorizonProfile } from "@/config/horizonConfig";
+import { getLifeEvents } from "@/lib/horizonUtils";
 import { runMonteCarlo } from "@/engine/montecarlo";
 import type { Season } from "@/lib/seasons";
 import { R, SERIF } from "./reclaimTheme";
 import {
-  ENERGY_META, ENERGY_ORDER, MONTHS, PRESETS,
-  AMI, amiYear, amiMonth, formatAMI, buildContext, computeWeek, computeTheme, computeStats,
+  ENERGY_META, ENERGY_ORDER, MONTHS, PRESETS, DEFAULT_LAYERS,
+  AMI, amiYear, amiMonth, formatAMI, buildContext, computeCell, computeTheme, computeStats,
   validateRelief, applyPreset, buildSummary, isPristine, isLegacyShape,
-  type EnergyState, type WindDownState, type WindDownContext,
+  type EnergyState, type MarkerEnergy, type Marker, type WindDownState, type WindDownLayers,
 } from "@/lib/windDown/model";
 
+const LIFE_COLOR = R.plum;
 const seasonForYear = (seasons: Season[], year: number) => seasons.find((s) => year >= s.startYear && year < s.endYear);
 const clampToYears = (ami: number, years: number[]) => AMI(Math.min(Math.max(amiYear(ami), years[0]), years[years.length - 1]), amiMonth(ami));
-
-// Sensible default placement when an event is switched on, anchored to the exit year.
 function defaultAMI(kind: "switch" | "manager" | "leave" | "relief", exitYear: number, years: number[]): number {
   const E = exitYear;
   const raw = kind === "switch" ? AMI(E - 2, 10) : kind === "manager" ? AMI(E - 2, 3) : kind === "leave" ? AMI(E - 1, 9) : AMI(E - 2, 10);
   return clampToYears(raw, years);
+}
+function markerColors(energy: MarkerEnergy) {
+  if (energy === "life") return { tint: `color-mix(in oklab, ${LIFE_COLOR} 13%, ${R.card})`, border: `color-mix(in oklab, ${LIFE_COLOR} 34%, ${R.line})`, ink: LIFE_COLOR, mark: LIFE_COLOR };
+  const e = ENERGY_META[energy];
+  return { tint: e.tint, border: e.border, ink: e.ink, mark: e.mark };
 }
 
 export default function WindDownStudio() {
@@ -34,15 +40,36 @@ export default function WindDownStudio() {
 
   const { seasons, currentIndex, source } = useMacroSeasons();
   const { livePrices } = useLivePrices();
+  const { children } = useHorizonProfile();
   const isMobile = useIsMobile(820);
 
   const nowYear  = new Date().getFullYear();
   const exitYear = config.career_path.exit_year;
   const ctx    = useMemo(() => buildContext(exitYear, st, nowYear), [exitYear, st, nowYear]);
+  const layers: WindDownLayers = st.layers ?? DEFAULT_LAYERS;
   const stats  = useMemo(() => computeStats(ctx, st), [ctx, st]);
   const relief = useMemo(() => validateRelief(ctx, st), [ctx, st]);
 
-  // Live Monte-Carlo confidence (read-only — the energy map never changes it).
+  // ── Family life events (kids' birthdays + school transitions) by cell ────────
+  const lifeByCell = useMemo(() => {
+    const map: Record<string, Marker[]> = {};
+    const kids = children ?? [];
+    if (!kids.length) return map;
+    const ret = new Date(ctx.exitYear, 11, 31);
+    const put = (y: number, m: number, mk: Marker) => { const k = `${y}-${m}-2`; (map[k] ??= []).push(mk); };
+    for (const ev of getLifeEvents(ret, kids)) {
+      if (ev.year < ctx.years[0] || ev.year > ctx.exitYear) continue;
+      put(ev.year, ev.month, { key: `life-${ev.childName}-${ev.shortLabel}-${ev.year}`, label: `${ev.childName}: ${ev.shortLabel}`, icon: ev.icon, energy: "life" });
+    }
+    for (const child of kids) {
+      const b = new Date(child.birthDate); const by = b.getUTCFullYear(); const bm = b.getUTCMonth();
+      for (const y of ctx.years) { const age = y - by; if (age > 0) put(y, bm, { key: `bday-${child.name}-${y}`, label: `${child.name} turns ${age}`, icon: "🎂", energy: "life" }); }
+    }
+    return map;
+  }, [children, ctx.years, ctx.exitYear]);
+  const hasLife = Object.keys(lifeByCell).length > 0;
+
+  // ── Live Monte-Carlo confidence (read-only) ──────────────────────────────────
   const liveGoogPrice = (livePrices["GOOG"] ?? livePrices["GOOGL"])?.price ?? 0;
   const enrichedSnapshot = useMemo(() => ({
     ...snapshot,
@@ -59,18 +86,7 @@ export default function WindDownStudio() {
   }, [deferHeavy, enrichedSnapshot, config, liveGoogPrice]);
 
   const [copied, setCopied] = useState(false);
-  const [showLife, setShowLife] = useState(false);
-  // Personal life events (year-level) grouped by year, for the optional overlay.
-  const lifeByYear = useMemo(() => {
-    const map: Record<number, { name: string; cost: number; auto?: boolean }[]> = {};
-    for (const ev of config.life_events ?? []) (map[ev.year] ??= []).push(ev);
-    return map;
-  }, [config.life_events]);
-  const hasLifeEvents = (config.life_events ?? []).some((ev) => ctx.years.includes(ev.year));
-
-  // Config collapse: follows the viewport until the user toggles it (then sticks).
-  const [configOpen, setConfigOpen] = useState<boolean | null>(null);
-  const open = configOpen === null ? !isMobile : configOpen;
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Seed the baseline scenario once on a fresh/legacy state so the map is never empty.
   const seeded = useRef(false);
@@ -82,12 +98,12 @@ export default function WindDownStudio() {
 
   // ── Mutations ──────────────────────────────────────────────────────────────
   const patch = (p: Partial<WindDownState>) => setWindDown({ ...st, ...p, activePreset: "custom" });
-  const setPreset = (key: string) => setWindDown(applyPreset(key, exitYear));
+  const setPreset = (key: string) => setWindDown({ ...applyPreset(key, exitYear), layers });  // keep view layers across presets
+  const setLayer = (k: keyof WindDownLayers, on: boolean) => setWindDown({ ...st, layers: { ...layers, [k]: on } });
   const resetEdits = () => setWindDown({ ...st, overrides: {}, themes: {} });
-
-  const cycleCell = (y: number, m: number, wk: number, cur: { type: EnergyState; note: string }) => {
-    const next = ENERGY_ORDER[(ENERGY_ORDER.indexOf(cur.type) + 1) % ENERGY_ORDER.length];
-    setWindDown({ ...st, overrides: { ...st.overrides, [`${y}-${m}-${wk}`]: { type: next, note: cur.note } }, activePreset: "custom" });
+  const cycleCell = (y: number, m: number, wk: number, curType: EnergyState, note: string) => {
+    const next = ENERGY_ORDER[(ENERGY_ORDER.indexOf(curType) + 1) % ENERGY_ORDER.length];
+    setWindDown({ ...st, overrides: { ...st.overrides, [`${y}-${m}-${wk}`]: { type: next, note } }, activePreset: "custom" });
   };
   const editNote = (y: number, m: number, wk: number, note: string, type: EnergyState) => {
     const clean = note.trim() || "—";
@@ -100,18 +116,16 @@ export default function WindDownStudio() {
     if (st.themes[`${y}-${m}`] === clean) return;
     setWindDown({ ...st, themes: { ...st.themes, [`${y}-${m}`]: clean }, activePreset: "custom" });
   };
-  const copySummary = async () => {
-    try { await navigator.clipboard.writeText(buildSummary(ctx, st)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard blocked */ }
-  };
+  const copySummary = async () => { try { await navigator.clipboard.writeText(buildSummary(ctx, st)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* blocked */ } };
 
   const currentSeason = seasons[currentIndex];
-  const summaryChips = [
-    st.switchAMI >= 0 && `Team change ${formatAMI(st.switchAMI)}`,
-    st.managerAMI >= 0 && `New manager ${formatAMI(st.managerAMI)}`,
-    ctx.primaryActive && `Leave ${formatAMI(ctx.stdStart)}`,
-    ctx.reliefActive && `Relief ${formatAMI(ctx.reliefStart)}`,
-    `Exit ${formatAMI(ctx.exitAMI)}${ctx.ltd ? " · LTD" : ""}`,
-  ].filter(Boolean) as string[];
+
+  const LAYER_DEFS: { key: keyof WindDownLayers; label: string; color: string; disabled?: boolean }[] = [
+    { key: "life", label: "Life events", color: LIFE_COLOR, disabled: !hasLife },
+    { key: "promo", label: "Promo", color: ENERGY_META.friction.mark },
+    { key: "reviews", label: "Reviews", color: ENERGY_META.friction.mark },
+    { key: "vests", label: "Vests", color: ENERGY_META.flow.mark },
+  ];
 
   return (
     <div style={{ color: R.ink }}>
@@ -122,14 +136,14 @@ export default function WindDownStudio() {
           {source === "gemini" && <Badge icon={<Sparkles size={10} />}>AI-themed</Badge>}
           {source === "building" && <Badge icon={<Loader2 size={10} className="wd-spin" />}>Personalizing…</Badge>}
         </div>
-        <p style={{ fontSize: 13.5, color: R.inkSoft, lineHeight: 1.55, margin: "8px 0 0", maxWidth: 680 }}>
-          Map the last stretch of work week by week. Set when the big moments land — a team change, a new manager,
-          medical leave, your exit — place your vacations, and see where the draining work lives so you can design it out.
-          This is a planning layer; it doesn&apos;t change your financial projection.
+        <p style={{ fontSize: 13.5, color: R.inkSoft, lineHeight: 1.55, margin: "8px 0 0", maxWidth: 720 }}>
+          Map the last stretch of work week by week. Toggle layers on and off up top, open <strong>Customize</strong> to set when
+          the big moments land, and read each week as a stack of what&apos;s really happening. This is a planning layer; it
+          doesn&apos;t change your financial projection.
         </p>
       </div>
 
-      {/* ── Phase roadmap band (smart theming) ── */}
+      {/* ── Phase roadmap band ── */}
       {currentSeason && (
         <div style={{ ...cardStyle, padding: "14px 16px", marginBottom: 14 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 10 }}>
@@ -165,232 +179,238 @@ export default function WindDownStudio() {
         </div>
       </div>
 
-      {/* ── Controls + grid ── */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-start" }}>
-        {/* Config — collapsible so it never buries the grid on small screens */}
-        <aside style={{ ...cardStyle, flex: open ? "1 1 262px" : "1 1 100%", maxWidth: open ? 348 : "100%", padding: open ? 16 : "10px 14px", display: "flex", flexDirection: "column", gap: open ? 14 : 8 }}>
-          <button onClick={() => setConfigOpen(!open)} aria-expanded={open} style={{
-            display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%",
-            cursor: "pointer", background: "transparent", border: "none", padding: 0, color: R.ink,
-          }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12.5, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", color: R.accentInk }}>
-              <SlidersHorizontal size={14} /> Scenario &amp; timing
-            </span>
-            <ChevronDown size={17} color={R.inkFaint} style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.18s" }} />
-          </button>
-
-          {!open && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {summaryChips.map((c) => (
-                <span key={c} style={{ fontSize: 10.5, fontWeight: 600, color: R.inkSoft, background: R.ground, border: `1px solid ${R.line}`, borderRadius: 999, padding: "2px 8px" }}>{c}</span>
-              ))}
-            </div>
-          )}
-
-          {open && (
-            <>
-              <div>
-                <div style={{ ...labelStyle, marginBottom: 7 }}>Scenarios</div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {PRESETS.map((p) => {
-                    const active = st.activePreset === p.key;
-                    return (
-                      <button key={p.key} onClick={() => setPreset(p.key)} title={p.blurb} style={{
-                        textAlign: "left", cursor: "pointer", padding: "8px 10px", borderRadius: 10,
-                        border: `1px solid ${active ? R.accent : R.line}`,
-                        background: active ? `color-mix(in oklab, ${R.accent} 12%, ${R.card})` : R.card,
-                        color: active ? R.accentInk : R.ink, fontSize: 12.5, fontWeight: active ? 600 : 500, lineHeight: 1.3,
-                      }}>{p.label}</button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div style={{ borderTop: `1px solid ${R.lineSoft}`, paddingTop: 12, display: "flex", flexDirection: "column", gap: 13 }}>
-                <div style={labelStyle}>Event timing</div>
-
-                <EventRow label="Team / role change" color={ENERGY_META.flow.mark} enabled={st.switchAMI >= 0} ami={st.switchAMI} years={ctx.years}
-                  onToggle={(on) => patch({ switchAMI: on ? defaultAMI("switch", ctx.exitYear, ctx.years) : -1 })}
-                  onChange={(a) => patch({ switchAMI: a })}
-                  help="Lays a ~5-month engaged-flow window: 1mo prep + the switch + a 3-month ramp into the new craft." />
-
-                <EventRow label="Manager transition" color={ENERGY_META.coast.mark} enabled={st.managerAMI >= 0} ami={st.managerAMI} years={ctx.years}
-                  onToggle={(on) => patch({ managerAMI: on ? defaultAMI("manager", ctx.exitYear, ctx.years) : -1 })}
-                  onChange={(a) => patch({ managerAMI: a })}
-                  help="A ~3-month low-friction ramp under a new manager." />
-
-                <EventRow label="Medical leave" color={ENERGY_META.protected.mark} enabled={ctx.primaryActive} ami={st.leaveStartAMI} years={ctx.years}
-                  onToggle={(on) => patch({ leaveStartAMI: on ? defaultAMI("leave", ctx.exitYear, ctx.years) : -1 })}
-                  onChange={(a) => patch({ leaveStartAMI: a })}
-                  extra={ctx.primaryActive && (
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: R.inkSoft }}>
-                      Duration
-                      <Select value={String(st.leaveMonths)} onChange={(v) => patch({ leaveMonths: parseInt(v, 10) })}
-                        options={[{ value: "3", label: "3 months" }, { value: "6", label: "6 months" }, { value: "9", label: "9 months" }]} />
-                    </label>
-                  )} />
-
-                <EventRow label="Winter relief leave" color={ENERGY_META.protected.mark} enabled={ctx.reliefActive} ami={st.reliefStartAMI} years={ctx.years}
-                  onToggle={(on) => patch({ reliefStartAMI: on ? defaultAMI("relief", ctx.exitYear, ctx.years) : -1 })}
-                  onChange={(a) => patch({ reliefStartAMI: a })} help="A 3-month short-term-disability leave." />
-
-                {relief.active && (
-                  <div style={{
-                    padding: "7px 9px", borderRadius: 9, fontSize: 11, lineHeight: 1.4, marginTop: -4,
-                    background: relief.valid ? ENERGY_META.protected.tint : ENERGY_META.friction.tint,
-                    border: `1px solid ${relief.valid ? ENERGY_META.protected.border : ENERGY_META.friction.border}`,
-                    color: relief.valid ? ENERGY_META.protected.ink : ENERGY_META.friction.ink,
-                  }}>{relief.message}</div>
-                )}
-
-                {/* Exit — always present: month within the exit year + LTD toggle */}
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                    <span style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: R.ink }} />Exit / transition
-                    </span>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: R.ink, fontVariantNumeric: "tabular-nums" }}>{formatAMI(ctx.exitAMI)}</span>
-                  </div>
-                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                    <Select value={String(amiMonth(ctx.exitAMI))} onChange={(v) => patch({ exitAMI: AMI(ctx.exitYear, parseInt(v, 10)) })}
-                      options={MONTHS.map((mo, i) => ({ value: String(i), label: mo }))} />
-                    <span style={{ fontSize: 12, color: R.inkSoft, fontVariantNumeric: "tabular-nums" }}>{ctx.exitYear}</span>
-                  </div>
-                  <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11.5, color: R.inkSoft, cursor: "pointer" }}>
-                    <input type="checkbox" checked={st.ltd} onChange={(e) => patch({ ltd: e.target.checked })} style={{ width: 14, height: 14, accentColor: R.accent }} />
-                    End on an LTD taper (65%) instead of a hard stop
-                  </label>
-                </div>
-              </div>
-
-              <div style={{ borderTop: `1px solid ${R.lineSoft}`, paddingTop: 12, display: "flex", flexDirection: "column", gap: 7 }}>
-                <div style={labelStyle}>Layers</div>
-                <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: hasLifeEvents ? "pointer" : "default", opacity: hasLifeEvents ? 1 : 0.5 }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <CalendarDays size={13} color={R.plum} /> Personal life events
-                  </span>
-                  <input type="checkbox" checked={showLife && hasLifeEvents} disabled={!hasLifeEvents} onChange={(e) => setShowLife(e.target.checked)} style={{ width: 15, height: 15, accentColor: R.plum }} />
-                </label>
-                <Help>{hasLifeEvents ? "Overlay the life events from your plan onto the years they land in." : "No life events fall in this window yet — add them from the Life Events panel."}</Help>
-              </div>
-
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingTop: 2 }}>
-                <button onClick={copySummary} style={smallBtn(R)}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy summary"}</button>
-                <button onClick={resetEdits} style={smallBtn(R)}><RotateCcw size={13} />Reset edits</button>
-              </div>
-              <button onClick={() => { if (confirm("Reset the whole studio to the baseline scenario?")) resetWindDown(); }}
-                style={{ ...smallBtn(R), justifyContent: "flex-start", border: "none", background: "transparent", color: R.inkFaint, padding: "0 2px", fontSize: 11 }}>
-                Reset everything to baseline
-              </button>
-
-              <div style={{ borderTop: `1px solid ${R.lineSoft}`, paddingTop: 12, display: "flex", flexDirection: "column", gap: 7 }}>
-                <div style={labelStyle}>Energy states</div>
-                {ENERGY_ORDER.map((k) => {
-                  const e = ENERGY_META[k];
-                  return (
-                    <div key={k} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 11.5, color: R.inkSoft }}>
-                      <span style={{ width: 13, height: 13, borderRadius: 4, marginTop: 1, background: e.tint, border: `1.5px solid ${e.mark}`, flexShrink: 0 }} />
-                      <span><strong style={{ color: R.ink }}>{e.label}:</strong> {e.desc}</span>
-                    </div>
-                  );
-                })}
-                <div style={{ fontSize: 10.5, color: R.inkFaint, lineHeight: 1.45, marginTop: 2 }}>Click a cell&apos;s dot to cycle its state. Click any week or Focus label to edit the text.</div>
-              </div>
-            </>
-          )}
-        </aside>
-
-        {/* Grid */}
-        <section style={{ flex: "3 1 440px", minWidth: 300, display: "flex", flexDirection: "column", gap: 14 }}>
-          {ctx.years.map((year) => {
-            const ys = seasonForYear(seasons, year);
+      {/* ── Quick-bar: layer toggles + Customize ── */}
+      <div style={{ ...cardStyle, padding: "10px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span style={{ ...labelStyle, marginRight: 2 }}>Layers</span>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", flex: 1 }}>
+          {LAYER_DEFS.map((l) => {
+            const on = !!layers[l.key] && !l.disabled;
             return (
-              <div key={year} style={{ ...cardStyle, overflow: "hidden", padding: 0 }}>
-                <div style={{ padding: "11px 14px", background: R.ground2, borderBottom: `1px solid ${R.line}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ fontFamily: SERIF, fontSize: 19, fontWeight: 600 }}>{year}</span>
-                    {ys && <span style={{ fontSize: 11.5, color: ys.color, fontWeight: 600 }}>{ys.name}</span>}
-                  </div>
-                  <span style={{ fontSize: 10.5, color: R.inkFaint }}>12 months · 48 weeks</span>
+              <button key={l.key} onClick={() => !l.disabled && setLayer(l.key, !layers[l.key])} disabled={l.disabled}
+                title={l.disabled ? "No kids' milestones in this window" : undefined}
+                style={{
+                  display: "inline-flex", alignItems: "center", gap: 6, cursor: l.disabled ? "not-allowed" : "pointer",
+                  fontSize: 12, fontWeight: 600, padding: "5px 11px", borderRadius: 999,
+                  border: `1px solid ${on ? l.color : R.line}`,
+                  background: on ? `color-mix(in oklab, ${l.color} 13%, ${R.card})` : R.card,
+                  color: on ? markerColors(l.key === "vests" ? "flow" : l.key === "life" ? "life" : "friction").ink : R.inkFaint,
+                  opacity: l.disabled ? 0.5 : 1,
+                }}>
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: on ? l.color : R.line }} />{l.label}
+              </button>
+            );
+          })}
+        </div>
+        <button onClick={() => setSettingsOpen(true)} style={{
+          display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 700,
+          padding: "7px 14px", borderRadius: 10, border: `1px solid ${R.accent}`, background: `color-mix(in oklab, ${R.accent} 12%, ${R.card})`, color: R.accentInk,
+        }}>
+          <SlidersHorizontal size={14} /> Customize
+        </button>
+      </div>
+
+      {/* ── Grid (full width) ── */}
+      <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {ctx.years.map((year) => {
+          const ys = seasonForYear(seasons, year);
+          return (
+            <div key={year} style={{ ...cardStyle, overflow: "hidden", padding: 0 }}>
+              <div style={{ padding: "11px 14px", background: R.ground2, borderBottom: `1px solid ${R.line}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span style={{ fontFamily: SERIF, fontSize: 19, fontWeight: 600 }}>{year}</span>
+                  {ys && <span style={{ fontSize: 11.5, color: ys.color, fontWeight: 600 }}>{ys.name}</span>}
                 </div>
-                {showLife && lifeByYear[year]?.length > 0 && (
-                  <div style={{ padding: "7px 14px", background: `color-mix(in oklab, ${R.plum} 7%, ${R.card})`, borderBottom: `1px solid ${R.lineSoft}`, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 9.5, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: R.plum }}>
-                      <CalendarDays size={12} /> Life
-                    </span>
-                    {lifeByYear[year].map((ev, i) => (
-                      <span key={i} title={ev.auto ? "Auto-generated from your plan" : undefined} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 500, color: R.ink, background: R.card, border: `1px solid color-mix(in oklab, ${R.plum} 30%, ${R.line})`, borderRadius: 999, padding: "2px 9px", opacity: ev.auto ? 0.72 : 1 }}>
-                        <span style={{ width: 6, height: 6, borderRadius: "50%", background: R.plum }} />
-                        {ev.name}
-                        {!!ev.cost && <span style={{ color: R.inkFaint }}>· {ev.cost < 0 ? "+" : ""}${Math.abs(ev.cost).toLocaleString()}</span>}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", minWidth: 980, borderCollapse: "collapse", tableLayout: "fixed" }}>
-                    <colgroup><col style={{ width: 62 }} />{MONTHS.map((_, i) => <col key={i} />)}</colgroup>
-                    <thead>
-                      <tr style={{ background: R.ground, borderBottom: `1px solid ${R.line}` }}>
-                        <th style={thMonth(R)}>Month</th>
-                        {MONTHS.map((mo) => <th key={mo} style={thCol(R)}>{mo}</th>)}
-                      </tr>
-                      <tr style={{ background: `color-mix(in oklab, ${R.ground} 55%, ${R.card})`, borderBottom: `1px solid ${R.line}` }}>
-                        <td style={{ ...tdLabel(R), fontSize: 10 }}>Focus</td>
+                <span style={{ fontSize: 10.5, color: R.inkFaint }}>12 months · 48 weeks</span>
+              </div>
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", minWidth: 1020, borderCollapse: "collapse", tableLayout: "fixed" }}>
+                  <colgroup><col style={{ width: 58 }} />{MONTHS.map((_, i) => <col key={i} />)}</colgroup>
+                  <thead>
+                    <tr style={{ background: R.ground, borderBottom: `1px solid ${R.line}` }}>
+                      <th style={thMonth(R)}>Month</th>
+                      {MONTHS.map((mo) => <th key={mo} style={thCol(R)}>{mo}</th>)}
+                    </tr>
+                    <tr style={{ background: `color-mix(in oklab, ${R.ground} 55%, ${R.card})`, borderBottom: `1px solid ${R.line}` }}>
+                      <td style={{ ...tdLabel(R), fontSize: 10 }}>Focus</td>
+                      {MONTHS.map((_, m) => {
+                        const theme = computeTheme(ctx, st, year, m);
+                        const overridden = Object.prototype.hasOwnProperty.call(st.themes, `${year}-${m}`);
+                        return (
+                          <td key={m} style={{ padding: 3, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
+                            <Editable text={theme} ariaLabel={`${MONTHS[m]} ${year} focus`} onCommit={(v) => editTheme(year, m, v)} style={{
+                              minHeight: 28, fontSize: 10.5, fontWeight: 500, lineHeight: 1.25, borderRadius: 6, padding: "4px 5px",
+                              color: overridden ? R.ink : R.inkSoft, background: overridden ? ENERGY_META.flow.tint : "transparent",
+                              border: `1px solid ${overridden ? ENERGY_META.flow.border : "transparent"}`,
+                            }} />
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[1, 2, 3, 4].map((wk) => (
+                      <tr key={wk} style={{ borderBottom: wk < 4 ? `1px solid ${R.lineSoft}` : "none" }}>
+                        <td style={tdLabel(R)}>Wk {wk}</td>
                         {MONTHS.map((_, m) => {
-                          const theme = computeTheme(ctx, st, year, m);
-                          const overridden = Object.prototype.hasOwnProperty.call(st.themes, `${year}-${m}`);
+                          const extra = layers.life ? (lifeByCell[`${year}-${m}-${wk}`] ?? []) : [];
+                          const cell = computeCell(ctx, st, layers, year, m, wk, extra);
+                          const primary = cell.markers[0];
+                          const extras = cell.markers.slice(1);
+                          const bc = markerColors(cell.base);
                           return (
                             <td key={m} style={{ padding: 3, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
-                              <Editable text={theme} ariaLabel={`${MONTHS[m]} ${year} focus`} onCommit={(v) => editTheme(year, m, v)} style={{
-                                minHeight: 30, fontSize: 10.5, fontWeight: 500, lineHeight: 1.25, borderRadius: 6, padding: "4px 5px",
-                                color: overridden ? R.ink : R.inkSoft, background: overridden ? ENERGY_META.flow.tint : "transparent",
-                                border: `1px solid ${overridden ? ENERGY_META.flow.border : "transparent"}`,
-                              }} />
+                              <div style={{
+                                minHeight: 46, borderRadius: 8, padding: "5px 6px", background: bc.tint, border: `1px solid ${bc.border}`,
+                                boxShadow: primary.milestone ? `inset 0 0 0 1.5px color-mix(in oklab, ${bc.mark} 55%, transparent)` : "none",
+                                opacity: cell.retired ? 0.72 : 1, display: "flex", flexDirection: "column", gap: 3,
+                              }}>
+                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+                                  <button title={`${ENERGY_META[cell.base].label} — click to cycle`} aria-label={`${ENERGY_META[cell.base].label}, click to cycle`} onClick={() => cycleCell(year, m, wk, cell.base, primary.label)}
+                                    style={{ width: 10, height: 10, borderRadius: "50%", background: bc.mark, border: "none", cursor: "pointer", flexShrink: 0, padding: 0 }} />
+                                  {cell.isOverride && <span style={{ fontSize: 7.5, letterSpacing: "0.05em", textTransform: "uppercase", color: bc.ink, opacity: 0.7 }}>edited</span>}
+                                </div>
+                                <Editable text={primary.label} ariaLabel={`${MONTHS[m]} ${year} week ${wk}`} onCommit={(v) => editNote(year, m, wk, v, cell.base)}
+                                  style={{ fontSize: 10.5, lineHeight: 1.2, color: bc.ink, fontWeight: primary.milestone ? 600 : 500, borderRadius: 4, padding: "1px 2px", wordBreak: "break-word" }} />
+                                {extras.length > 0 && (
+                                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                                    {extras.map((mk) => <MarkerChip key={mk.key} mk={mk} />)}
+                                  </div>
+                                )}
+                              </div>
                             </td>
                           );
                         })}
                       </tr>
-                    </thead>
-                    <tbody>
-                      {[1, 2, 3, 4].map((wk) => (
-                        <tr key={wk} style={{ borderBottom: wk < 4 ? `1px solid ${R.lineSoft}` : "none" }}>
-                          <td style={tdLabel(R)}>Wk {wk}</td>
-                          {MONTHS.map((_, m) => {
-                            const cell = computeWeek(ctx, st, year, m, wk);
-                            const e = ENERGY_META[cell.type];
-                            return (
-                              <td key={m} style={{ padding: 3, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
-                                <div style={{
-                                  minHeight: 44, borderRadius: 8, padding: "5px 6px", background: e.tint, border: `1px solid ${e.border}`,
-                                  boxShadow: cell.isMilestone ? `inset 0 0 0 1.5px color-mix(in oklab, ${e.mark} 55%, transparent)` : "none",
-                                  opacity: cell.isRetired ? 0.72 : 1, display: "flex", flexDirection: "column", gap: 2,
-                                }}>
-                                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
-                                    <button title={`${e.label} — click to cycle`} aria-label={`${e.label}, click to cycle state`} onClick={() => cycleCell(year, m, wk, cell)}
-                                      style={{ width: 10, height: 10, borderRadius: "50%", background: e.mark, border: "none", cursor: "pointer", flexShrink: 0, padding: 0 }} />
-                                    {cell.isOverride && <span style={{ fontSize: 7.5, letterSpacing: "0.05em", textTransform: "uppercase", color: e.ink, opacity: 0.7 }}>edited</span>}
-                                  </div>
-                                  <Editable text={cell.note} ariaLabel={`${MONTHS[m]} ${year} week ${wk}`} onCommit={(v) => editNote(year, m, wk, v, cell.type)}
-                                    style={{ fontSize: 10.5, lineHeight: 1.2, color: e.ink, fontWeight: cell.isMilestone ? 600 : 500, borderRadius: 4, padding: "1px 2px", wordBreak: "break-word" }} />
-                                </div>
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            );
-          })}
-        </section>
-      </div>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* ── Settings drawer ── */}
+      {settingsOpen && (
+        <SettingsDrawer onClose={() => setSettingsOpen(false)} isMobile={isMobile}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <div>
+              <div style={{ ...labelStyle, marginBottom: 7 }}>Scenarios</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {PRESETS.map((p) => {
+                  const active = st.activePreset === p.key;
+                  return (
+                    <button key={p.key} onClick={() => setPreset(p.key)} title={p.blurb} style={{
+                      textAlign: "left", cursor: "pointer", padding: "9px 11px", borderRadius: 10,
+                      border: `1px solid ${active ? R.accent : R.line}`, background: active ? `color-mix(in oklab, ${R.accent} 12%, ${R.card})` : R.card,
+                      color: active ? R.accentInk : R.ink, fontSize: 12.5, fontWeight: active ? 600 : 500, lineHeight: 1.3,
+                    }}>{p.label}<span style={{ display: "block", fontSize: 11, color: R.inkFaint, fontWeight: 400, marginTop: 2 }}>{p.blurb}</span></button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ borderTop: `1px solid ${R.lineSoft}`, paddingTop: 14, display: "flex", flexDirection: "column", gap: 13 }}>
+              <div style={labelStyle}>Event timing</div>
+              <EventRow label="Team / role change" color={ENERGY_META.flow.mark} enabled={st.switchAMI >= 0} ami={st.switchAMI} years={ctx.years}
+                onToggle={(on) => patch({ switchAMI: on ? defaultAMI("switch", ctx.exitYear, ctx.years) : -1 })} onChange={(a) => patch({ switchAMI: a })}
+                help="A ~5-month engaged-flow window: 1mo prep + the switch + a 3-month ramp into the new craft." />
+              <EventRow label="Manager transition" color={ENERGY_META.coast.mark} enabled={st.managerAMI >= 0} ami={st.managerAMI} years={ctx.years}
+                onToggle={(on) => patch({ managerAMI: on ? defaultAMI("manager", ctx.exitYear, ctx.years) : -1 })} onChange={(a) => patch({ managerAMI: a })}
+                help="A ~2-month low-friction ramp under a new manager." />
+              <EventRow label="Medical leave" color={ENERGY_META.protected.mark} enabled={ctx.primaryActive} ami={st.leaveStartAMI} years={ctx.years}
+                onToggle={(on) => patch({ leaveStartAMI: on ? defaultAMI("leave", ctx.exitYear, ctx.years) : -1 })} onChange={(a) => patch({ leaveStartAMI: a })}
+                extra={ctx.primaryActive && (
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: R.inkSoft }}>Duration
+                    <Select value={String(st.leaveMonths)} onChange={(v) => patch({ leaveMonths: parseInt(v, 10) })} options={[{ value: "3", label: "3 months" }, { value: "6", label: "6 months" }, { value: "9", label: "9 months" }]} />
+                  </label>
+                )} />
+              <EventRow label="Winter relief leave" color={ENERGY_META.protected.mark} enabled={ctx.reliefActive} ami={st.reliefStartAMI} years={ctx.years}
+                onToggle={(on) => patch({ reliefStartAMI: on ? defaultAMI("relief", ctx.exitYear, ctx.years) : -1 })} onChange={(a) => patch({ reliefStartAMI: a })} help="A 3-month short-term-disability leave." />
+              {relief.active && (
+                <div style={{ padding: "7px 9px", borderRadius: 9, fontSize: 11, lineHeight: 1.4, marginTop: -4,
+                  background: relief.valid ? ENERGY_META.protected.tint : ENERGY_META.friction.tint,
+                  border: `1px solid ${relief.valid ? ENERGY_META.protected.border : ENERGY_META.friction.border}`,
+                  color: relief.valid ? ENERGY_META.protected.ink : ENERGY_META.friction.ink }}>{relief.message}</div>
+              )}
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: R.ink }} />Exit / transition</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: R.ink, fontVariantNumeric: "tabular-nums" }}>{formatAMI(ctx.exitAMI)}</span>
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <Select value={String(amiMonth(ctx.exitAMI))} onChange={(v) => patch({ exitAMI: AMI(ctx.exitYear, parseInt(v, 10)) })} options={MONTHS.map((mo, i) => ({ value: String(i), label: mo }))} />
+                  <span style={{ fontSize: 12, color: R.inkSoft, fontVariantNumeric: "tabular-nums" }}>{ctx.exitYear}</span>
+                </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11.5, color: R.inkSoft, cursor: "pointer" }}>
+                  <input type="checkbox" checked={st.ltd} onChange={(e) => patch({ ltd: e.target.checked })} style={{ width: 14, height: 14, accentColor: R.accent }} />End on an LTD taper (65%) instead of a hard stop
+                </label>
+              </div>
+            </div>
+
+            <div style={{ borderTop: `1px solid ${R.lineSoft}`, paddingTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={labelStyle}>Layers</div>
+              {LAYER_DEFS.map((l) => (
+                <label key={l.key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: l.disabled ? "default" : "pointer", opacity: l.disabled ? 0.5 : 1 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: l.color }} />{l.key === "life" ? "Personal life events" : l.label}</span>
+                  <input type="checkbox" checked={!!layers[l.key] && !l.disabled} disabled={l.disabled} onChange={(e) => setLayer(l.key, e.target.checked)} style={{ width: 15, height: 15, accentColor: l.color }} />
+                </label>
+              ))}
+              {!hasLife && <Help>No kids&apos; milestones fall in this window — add children in your profile to see birthdays and school transitions.</Help>}
+            </div>
+
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", borderTop: `1px solid ${R.lineSoft}`, paddingTop: 14 }}>
+              <button onClick={copySummary} style={smallBtn(R)}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy summary"}</button>
+              <button onClick={resetEdits} style={smallBtn(R)}><RotateCcw size={13} />Reset edits</button>
+            </div>
+            <button onClick={() => { if (confirm("Reset the whole studio to the baseline scenario?")) resetWindDown(); }} style={{ ...smallBtn(R), justifyContent: "flex-start", border: "none", background: "transparent", color: R.inkFaint, padding: "0 2px", fontSize: 11 }}>Reset everything to baseline</button>
+
+            <div style={{ borderTop: `1px solid ${R.lineSoft}`, paddingTop: 14, display: "flex", flexDirection: "column", gap: 7 }}>
+              <div style={labelStyle}>Energy states</div>
+              {ENERGY_ORDER.map((k) => {
+                const e = ENERGY_META[k];
+                return (
+                  <div key={k} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 11.5, color: R.inkSoft }}>
+                    <span style={{ width: 13, height: 13, borderRadius: 4, marginTop: 1, background: e.tint, border: `1.5px solid ${e.mark}`, flexShrink: 0 }} />
+                    <span><strong style={{ color: R.ink }}>{e.label}:</strong> {e.desc}</span>
+                  </div>
+                );
+              })}
+              <div style={{ fontSize: 10.5, color: R.inkFaint, lineHeight: 1.45, marginTop: 2 }}>Click a cell&apos;s dot to cycle its state. Click any week or Focus label to edit the text. Toggle layers above to stack promo, reviews, vests and life events onto each week.</div>
+            </div>
+          </div>
+        </SettingsDrawer>
+      )}
 
       <style>{`.wd-spin{animation:wd-spin 1s linear infinite}@keyframes wd-spin{to{transform:rotate(360deg)}}
+        @keyframes wd-slide{from{transform:translateX(-100%)}to{transform:translateX(0)}}
         [data-wd-edit]:hover{background:${R.card2}!important}
         [data-wd-edit]:focus{outline:none;background:${R.card2}!important;box-shadow:0 0 0 2px color-mix(in oklab, ${R.accent} 45%, transparent)}`}</style>
+    </div>
+  );
+}
+
+// ── Settings drawer (left slide-in) ──────────────────────────────────────────
+function SettingsDrawer({ children, onClose, isMobile }: { children: React.ReactNode; onClose: () => void; isMobile: boolean }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 1000, display: "flex" }}>
+      <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(26,38,32,0.34)" }} />
+      <div role="dialog" aria-label="Wind-down settings" style={{
+        position: "relative", width: isMobile ? "100%" : 372, maxWidth: "100%", height: "100%", overflowY: "auto",
+        background: R.card, borderRight: `1px solid ${R.line}`, boxShadow: "2px 0 24px rgba(26,38,32,0.18)",
+        animation: "wd-slide 0.2s ease", padding: 18,
+      }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+          <span style={{ fontFamily: SERIF, fontSize: 19, fontWeight: 600, color: R.ink }}>Customize</span>
+          <button onClick={onClose} aria-label="Close settings" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, borderRadius: 9, border: `1px solid ${R.line}`, background: R.card2, color: R.inkSoft, cursor: "pointer" }}><X size={16} /></button>
+        </div>
+        {children}
+      </div>
     </div>
   );
 }
@@ -398,6 +418,16 @@ export default function WindDownStudio() {
 // ── Building blocks ────────────────────────────────────────────────────────────
 const cardStyle: React.CSSProperties = { background: R.card, border: `1px solid ${R.line}`, borderRadius: 16 };
 const labelStyle: React.CSSProperties = { fontSize: 10.5, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: R.inkFaint };
+
+function MarkerChip({ mk }: { mk: Marker }) {
+  const c = markerColors(mk.energy);
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 9.5, fontWeight: 600, lineHeight: 1.1, padding: "2px 6px", borderRadius: 999, background: c.tint, border: `1px solid ${c.border}`, color: c.ink, maxWidth: "100%" }}>
+      {mk.icon && <span style={{ fontSize: 9 }}>{mk.icon}</span>}
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mk.label}</span>
+    </span>
+  );
+}
 
 function Badge({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 999, background: `color-mix(in oklab, ${R.accent} 13%, ${R.card})`, color: R.accentInk, border: `1px solid color-mix(in oklab, ${R.accent} 28%, ${R.line})` }}>{icon}{children}</span>;
@@ -419,7 +449,6 @@ function Kpi({ meta, value, pct, sub }: { meta: typeof ENERGY_META[EnergyState];
   );
 }
 
-/** An on/off event with a Month + Year picker when enabled. */
 function EventRow({ label, color, enabled, ami, years, onToggle, onChange, help, extra }: {
   label: string; color: string; enabled: boolean; ami: number; years: number[];
   onToggle: (on: boolean) => void; onChange: (ami: number) => void; help?: string; extra?: React.ReactNode;
@@ -429,9 +458,7 @@ function EventRow({ label, color, enabled, ami, years, onToggle, onChange, help,
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer" }}>
-        <span style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <span style={{ width: 8, height: 8, borderRadius: "50%", background: enabled ? color : R.line }} />{label}
-        </span>
+        <span style={{ fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 6 }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: enabled ? color : R.line }} />{label}</span>
         <input type="checkbox" checked={enabled} onChange={(e) => onToggle(e.target.checked)} style={{ width: 15, height: 15, accentColor: color }} />
       </label>
       {enabled && (

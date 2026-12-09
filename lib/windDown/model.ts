@@ -45,6 +45,16 @@ export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "
 // Only the user's CHOICES live here (cloud-synced). Every timed event is an
 // absolute month index (year*12 + monthIdx), or -1 when the event is off. The
 // year range and derived windows are computed live from the plan + these choices.
+/** Toggleable overlay layers (which event markers the grid shows). View prefs,
+ *  persisted so they stick across sessions. */
+export interface WindDownLayers {
+  life: boolean;      // family milestones (kids' birthdays, school transitions)
+  promo: boolean;     // promo seasons
+  reviews: boolean;   // annual reviews / perf calibration
+  vests: boolean;     // RSU vests & bonuses
+}
+export const DEFAULT_LAYERS: WindDownLayers = { life: false, promo: true, reviews: true, vests: true };
+
 export interface WindDownState {
   activePreset: string;      // preset key, or "custom"
   switchAMI: number;         // team / role change (engaged-flow envelope); -1 = off
@@ -54,6 +64,7 @@ export interface WindDownState {
   reliefStartAMI: number;    // winter relief leave — first month; -1 = off (3 months)
   exitAMI: number;           // exit month; -1 = derive (April of the plan's exit year)
   ltd: boolean;              // end on a long-term-disability taper rather than a hard stop
+  layers: WindDownLayers;    // which overlay markers the grid shows
   overrides: Record<string, { type: EnergyState; note: string }>; // `${y}-${m}-${wk}`
   themes: Record<string, string>;                                  // `${y}-${m}`
 }
@@ -71,6 +82,7 @@ export const DEFAULT_WIND_DOWN: WindDownState = {
   activePreset: "baseline",
   switchAMI: -1, managerAMI: -1, leaveStartAMI: -1, leaveMonths: 6,
   reliefStartAMI: -1, exitAMI: -1, ltd: false,
+  layers: { ...DEFAULT_LAYERS },
   overrides: {}, themes: {},
 };
 
@@ -225,6 +237,68 @@ export function computeWeek(ctx: WindDownContext, st: WindDownState, y: number, 
 
   if (a === ctx.exitAMI && wk < 4) return { type: "coast", note: "Wrap-up & clean exit" };
   return { type: "coast", note: icActive(ctx, a) ? "Steady IC coast" : "Steady-state coast" };
+}
+
+// ── Markers (multiple events per week) ──────────────────────────────────────
+// A week shows a base energy (its dominant feel) plus a stack of marker chips —
+// so promo season + an annual review + a manager transition can all land on the
+// same week. `computeWeek` gives the base + primary note; overlays add the rest.
+export type MarkerEnergy = EnergyState | "life";
+export interface Marker { key: string; label: string; icon?: string; energy: MarkerEnergy; milestone?: boolean; editable?: boolean; topic?: string; }
+export interface CellModel { base: EnergyState; markers: Marker[]; isOverride: boolean; retired: boolean; }
+
+/** Coarse topic of a note, so an overlay doesn't repeat what the primary already says. */
+function noteTopic(label: string): string | null {
+  const s = label.toLowerCase();
+  if (s.includes("promo")) return "promo";
+  if (s.includes("rsu") || s.includes("vest") || s.includes("bonus")) return "vest";
+  if (s.includes("manager")) return "manager";
+  if (s.includes("review") || s.includes("calibration") || s.includes("perf")) return "review";
+  return null;
+}
+
+/** Discrete work-rhythm + manager markers layered onto a working week, gated by
+ *  the view layers. Vacations / leave / post-exit weeks carry none. */
+export function overlayMarkers(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers, y: number, m: number, wk: number): Marker[] {
+  const out: Marker[] = [];
+  const a = AMI(y, m);
+  const E = ctx.exitYear;
+  const onLeave = (ctx.primaryActive && a >= ctx.stdStart && a <= ctx.stdEnd) || (ctx.reliefActive && a >= ctx.reliefStart && a <= ctx.reliefEnd);
+  const onVacation = (m === 1 && wk === 3) || (m === 3 && wk === 4) || (m === 5 && wk <= 3) || (m === 11 && wk === 4);
+  if (a >= ctx.exitAMI || onLeave || onVacation) return out;
+
+  const ic = ctx.switchAMI >= 0 && a >= ctx.switchAMI;
+
+  if (ctx.managerActive && a >= ctx.managerStart && a <= ctx.managerEnd) {
+    out.push({ key: "mgr", label: "Manager transition", icon: "👔", energy: "coast", topic: "manager" });
+  }
+  if (layers.promo && (m === 2 || (m === 8 && (y <= E - 2 || !ic)))) {
+    out.push({ key: "promo", label: "Promo season", icon: "📊", energy: "friction", topic: "promo" });
+  }
+  if (layers.reviews) {
+    if (m === 0 && wk === 2) out.push({ key: "rev", label: "Annual review", icon: "📝", energy: "coast", topic: "review" });
+    if (m === 2 && wk <= 2) out.push({ key: "perf", label: "Perf calibration", icon: "📝", energy: "friction", topic: "review" });
+  }
+  if (layers.vests) {
+    if (m === 2 && wk === 3) out.push({ key: "rsu", label: "RSU vest", icon: "💰", energy: "friction", topic: "vest" });
+    if (m === 1 && wk === 2) out.push({ key: "bonus", label: "Annual bonus", icon: "💰", energy: "coast", topic: "vest" });
+  }
+  return out;
+}
+
+/** The full cell: base energy + the primary note + overlay markers + any extra
+ *  (life-event) markers passed in. De-dupes an overlay that equals the primary. */
+export function computeCell(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers, y: number, m: number, wk: number, extra: Marker[] = []): CellModel {
+  const w = computeWeek(ctx, st, y, m, wk);
+  const markers: Marker[] = [{ key: "primary", label: w.note, energy: w.type, milestone: w.isMilestone, editable: true }];
+  const ptopic = noteTopic(w.note);
+  for (const ov of overlayMarkers(ctx, st, layers, y, m, wk)) {
+    if (ov.label === w.note) continue;
+    if (ov.topic && ptopic && ov.topic === ptopic) continue; // don't repeat what the primary already conveys
+    markers.push(ov);
+  }
+  for (const ex of extra) markers.push(ex);
+  return { base: w.type, markers, isOverride: !!w.isOverride, retired: !!w.isRetired };
 }
 
 export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number, m: number): string {

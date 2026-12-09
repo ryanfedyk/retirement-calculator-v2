@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
-  AMI, buildContext, applyPreset, computeWeek, computeStats, computeTheme,
+  AMI, AWI, awiYear, awiMonth, awiWk, buildContext, applyPreset, computeWeek, computeStats, computeTheme,
   validateRelief, buildSummary, isPristine, isLegacyShape, DEFAULT_WIND_DOWN,
-  overlayMarkers, computeCell, DEFAULT_LAYERS,
-  type WindDownState, type WindDownLayers, type Marker,
+  overlayMarkers, computeCell, customMarkers, mostSevere, DEFAULT_LAYERS,
+  type WindDownState, type WindDownLayers, type Marker, type CustomItem,
 } from "@/lib/windDown/model";
 
 const ALL_ON: WindDownLayers = { life: true, promo: true, reviews: true, vests: true };
@@ -202,6 +202,64 @@ describe("computeCell — base + stacked markers", () => {
   it("a single quiet week still yields exactly one (primary) marker", () => {
     const cell = computeCell(ctx, st, ALL_OFF, 2027, 9, 1); // Oct wk1, layers off
     expect(cell.markers).toHaveLength(1);
+  });
+});
+
+describe("absolute week index helpers", () => {
+  it("round-trips year/month/week", () => {
+    const w = AWI(2028, 9, 3);
+    expect(awiYear(w)).toBe(2028);
+    expect(awiMonth(w)).toBe(9);
+    expect(awiWk(w)).toBe(3);
+  });
+  it("orders weeks within a month", () => {
+    expect(AWI(2028, 9, 1) < AWI(2028, 9, 4)).toBe(true);
+    expect(AWI(2028, 9, 4) < AWI(2028, 10, 1)).toBe(true);
+  });
+});
+
+describe("mostSevere", () => {
+  it("ranks friction > flow > coast > protected", () => {
+    expect(mostSevere(["protected", "coast", "friction", "flow"])).toBe("friction");
+    expect(mostSevere(["protected", "coast"])).toBe("coast");
+    expect(mostSevere(["protected"])).toBe("protected");
+  });
+});
+
+describe("custom multi-week items", () => {
+  const mkItem = (over: Partial<CustomItem> = {}): CustomItem => ({ id: "x", label: "Big project", energy: "friction", startAWI: AWI(2027, 6, 1), endAWI: AWI(2027, 6, 3), ...over });
+
+  it("covers every week in its span and no others", () => {
+    const st: WindDownState = { ...baseline(), items: [mkItem()] };
+    expect(customMarkers(st, 2027, 6, 1).map((m) => m.label)).toContain("Big project");
+    expect(customMarkers(st, 2027, 6, 3).map((m) => m.label)).toContain("Big project");
+    expect(customMarkers(st, 2027, 6, 4)).toHaveLength(0); // beyond the span
+    expect(customMarkers(st, 2027, 5, 1)).toHaveLength(0); // before the span
+  });
+
+  it("a week takes the most-severe grading among its markers", () => {
+    const st: WindDownState = { ...baseline(), items: [mkItem({ energy: "friction" })] };
+    const ctx = buildContext(EXIT, st, NOW);
+    // Jul 2027 wk1 is a plain coast week; the friction item makes the cell friction.
+    expect(computeWeek(ctx, st, 2027, 6, 1).type).toBe("coast");
+    expect(computeCell(ctx, st, ALL_OFF, 2027, 6, 1).base).toBe("friction");
+  });
+
+  it("even nudges a protected week up to a more-severe item", () => {
+    const st: WindDownState = { ...baseline(), items: [{ id: "c", label: "On-call", energy: "coast", startAWI: AWI(2027, 5, 1), endAWI: AWI(2027, 5, 1) }] };
+    const ctx = buildContext(EXIT, st, NOW);
+    expect(computeWeek(ctx, st, 2027, 5, 1).type).toBe("protected"); // summer break
+    expect(computeCell(ctx, st, ALL_OFF, 2027, 5, 1).base).toBe("coast");
+  });
+
+  it("an explicit dot-cycle override still wins over severity", () => {
+    const st: WindDownState = { ...baseline(), items: [mkItem({ energy: "friction" })], overrides: { "2027-6-1": { type: "protected", note: "Guarded" } } };
+    const ctx = buildContext(EXIT, st, NOW);
+    expect(computeCell(ctx, st, ALL_OFF, 2027, 6, 1).base).toBe("protected");
+  });
+
+  it("items survive a preset switch is a UI concern; model applyPreset clears them", () => {
+    expect(applyPreset("baseline", EXIT).items).toEqual([]);
   });
 });
 

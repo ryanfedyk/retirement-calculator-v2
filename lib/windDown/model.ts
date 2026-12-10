@@ -336,23 +336,28 @@ export function customMarkers(st: WindDownState, y: number, m: number, wk: numbe
     .map((it) => ({ key: `item-${it.id}`, label: it.label || "Item", energy: it.energy, editable: true, itemId: it.id }));
 }
 
-/** The full cell: the auto baseline note (markers[0], not user-editable) + overlay
- *  markers + the user's items + any extra (life-event) markers. The base takes the
- *  MOST SEVERE grading among all energy markers (life excluded). */
+/** The full cell as a flat list of uniform markers. The auto baseline note is
+ *  markers[0] (key "primary") ONLY when the user has placed no item on the week;
+ *  a user item replaces it, so the two never show at once. Overlay (layer) and
+ *  life markers always stack. The base takes the MOST SEVERE grading among the
+ *  shown energy markers (life excluded). */
 export function computeCell(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers, y: number, m: number, wk: number, extra: Marker[] = []): CellModel {
   const w = computeWeek(ctx, st, y, m, wk);
-  const markers: Marker[] = [{ key: "primary", label: w.note, energy: w.type, milestone: w.isMilestone }];
+  const userItems = customMarkers(st, y, m, wk);
+  const hasUser = userItems.length > 0;
+  const markers: Marker[] = [];
   const ptopic = noteTopic(w.note);
+  if (!hasUser) markers.push({ key: "primary", label: w.note, energy: w.type, milestone: w.isMilestone });
   for (const ov of overlayMarkers(ctx, st, layers, y, m, wk)) {
-    if (ov.label === w.note) continue;
-    if (ov.topic && ptopic && ov.topic === ptopic) continue; // don't repeat what the primary already conveys
+    if (!hasUser && ov.label === w.note) continue;
+    if (!hasUser && ov.topic && ptopic && ov.topic === ptopic) continue; // don't repeat what the primary already conveys
     markers.push(ov);
   }
-  for (const c of customMarkers(st, y, m, wk)) markers.push(c);
+  for (const c of userItems) markers.push(c);
   for (const ex of extra) markers.push(ex);
 
   const energies = markers.filter((mk) => mk.energy !== "life").map((mk) => mk.energy as EnergyState);
-  return { base: mostSevere(energies), markers, retired: !!w.isRetired };
+  return { base: energies.length ? mostSevere(energies) : w.type, markers, retired: !!w.isRetired };
 }
 
 export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number, m: number): string {

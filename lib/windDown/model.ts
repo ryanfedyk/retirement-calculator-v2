@@ -413,6 +413,84 @@ export function computeStats(ctx: WindDownContext, st: WindDownState, layers: Wi
   return { counts, total, pct: { protected: pct(counts.protected), coast: pct(counts.coast), flow: pct(counts.flow), friction: pct(counts.friction) } };
 }
 
+// ── Countdown ───────────────────────────────────────────────────────────────
+// The reassuring summary above the grid: how many real working weeks are left,
+// the next good stretch coming up, and the "lasts" (the final promo season,
+// review and vest before you leave).
+
+/** First calendar day of an absolute week (weeks are days 1–7, 8–14, 15–21, 22+). */
+export const weekStartDate = (w: number) => new Date(awiYear(w), awiMonth(w), (awiWk(w) - 1) * 7 + 1);
+/** The absolute week a date falls in. */
+export const awiOfDate = (d: Date) => AWI(d.getFullYear(), d.getMonth(), Math.min(4, Math.floor((d.getDate() - 1) / 7) + 1));
+
+const LAST_LABEL: Record<string, string> = { promo: "promo season", review: "performance review", vest: "RSU vest" };
+
+export interface CountdownLast { topic: string; label: string; awi: number; passed: boolean; }
+export interface Countdown {
+  workingLeft: number;     // weeks you'll actually work from now to the exit (vacations & leave excluded)
+  drainingLeft: number;    // friction weeks still ahead
+  started: boolean;        // has the wind-down window begun?
+  windowStartAWI: number;
+  progress: number;        // 0..1 share of the window's working weeks already behind you
+  current: string | null;  // label of the protected stretch you're in right now, if any
+  nextGood: { label: string; awi: number; weeks: number; daysAway: number } | null;
+  lasts: CountdownLast[];  // final occurrence of each recurring cycle, in date order
+  nextLast: CountdownLast | null;
+}
+
+export function computeCountdown(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers, now: Date): Countdown {
+  const nowW = awiOfDate(now);
+  const startW = AWI(ctx.years[0], 0, 1);
+  const exitW = AWI(amiYear(ctx.exitAMI), amiMonth(ctx.exitAMI), 4);
+  const goodLabel = (c: CellModel) => c.markers.find((mk) => mk.energy === "protected")?.label ?? c.markers[0]?.label ?? "Protected time";
+
+  let workingLeft = 0, workingTotal = 0, leftInWindow = 0, drainingLeft = 0;
+  let current: string | null = null;
+  let nextGood: Countdown["nextGood"] = null;
+  let inNextGood = false;
+  let prevProtected = false;
+  const lastBy = new Map<string, number>();
+
+  for (let w = Math.min(nowW, startW); w <= exitW; w++) {
+    const cell = computeCell(ctx, st, layers, awiYear(w), awiMonth(w), awiWk(w));
+    if (cell.retired) continue;
+    const isProtected = cell.base === "protected";
+
+    if (!isProtected) {
+      if (w >= startW) workingTotal++;
+      if (w >= nowW) workingLeft++;
+      if (w >= nowW && w >= startW) leftInWindow++;
+    }
+    if (w >= nowW && cell.base === "friction") drainingLeft++;
+    if (w === nowW && isProtected) current = goodLabel(cell);
+
+    // The next protected stretch that starts after this week, and how long it runs.
+    if (inNextGood) {
+      if (isProtected && nextGood) nextGood.weeks++; else inNextGood = false;
+    } else if (!nextGood && w > nowW && isProtected && !prevProtected) {
+      nextGood = { label: goodLabel(cell), awi: w, weeks: 1, daysAway: Math.max(0, Math.ceil((weekStartDate(w).getTime() - now.getTime()) / 86_400_000)) };
+      inNextGood = true;
+    }
+    prevProtected = isProtected;
+
+    // Recurring cycles: remember the latest week each one appears before the exit.
+    for (const mk of cell.markers) {
+      const t = mk.topic ?? (mk.key === "primary" ? noteTopic(mk.label) : null);
+      if (t && LAST_LABEL[t]) lastBy.set(t, w);
+    }
+  }
+
+  const lasts = [...lastBy.entries()]
+    .map(([topic, awi]) => ({ topic, label: LAST_LABEL[topic], awi, passed: awi < nowW }))
+    .sort((a, b) => a.awi - b.awi);
+  const started = nowW >= startW;
+  return {
+    workingLeft, drainingLeft, started, windowStartAWI: startW,
+    progress: started && workingTotal > 0 ? Math.min(1, Math.max(0, 1 - leftInWindow / workingTotal)) : 0,
+    current, nextGood, lasts, nextLast: lasts.find((l) => !l.passed) ?? null,
+  };
+}
+
 // ── 180-day reset validator ─────────────────────────────────────────────────
 export interface ReliefValidation { active: boolean; valid: boolean; activeDays: number; buffer: number; message: string; }
 export function validateRelief(ctx: WindDownContext, st: WindDownState): ReliefValidation {

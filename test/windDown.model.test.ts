@@ -3,6 +3,7 @@ import {
   AMI, AWI, awiYear, awiMonth, awiWk, buildContext, applyPreset, computeWeek, computeStats, computeTheme,
   validateRelief, buildSummary, isPristine, isLegacyShape, DEFAULT_WIND_DOWN, migrateWindDown,
   overlayMarkers, computeCell, customMarkers, mostSevere, DEFAULT_LAYERS,
+  computeCountdown, awiOfDate, weekStartDate,
   type WindDownState, type WindDownLayers, type Marker, type CustomItem,
 } from "@/lib/windDown/model";
 
@@ -376,5 +377,62 @@ describe("summary + theme", () => {
     expect(text).toMatch(/WIND-DOWN ENERGY MAP/);
     expect(text).toMatch(/Manager transition/);
     for (const y of ctx.years) expect(text).toContain(`=== ${y} ===`);
+  });
+});
+
+describe("computeCountdown", () => {
+  const today = new Date(2026, 11, 10); // Dec 10 2026 → Dec wk 2, before the 2027 window
+  const run = (st: WindDownState = baseline()) => computeCountdown(buildContext(EXIT, st, NOW), st, DEFAULT_LAYERS, today);
+
+  it("maps dates to weeks and back", () => {
+    expect(awiOfDate(today)).toBe(AWI(2026, 11, 2));
+    expect(weekStartDate(AWI(2026, 11, 3)).getDate()).toBe(15);
+    expect(awiOfDate(new Date(2026, 11, 31))).toBe(AWI(2026, 11, 4)); // days 22+ fold into wk 4
+  });
+
+  it("counts real working weeks left (vacations and leave excluded)", () => {
+    const c = run();
+    expect(c.workingLeft).toBeGreaterThan(50);
+    // fewer than every calendar week from now to the April 2029 exit
+    expect(c.workingLeft).toBeLessThan(AWI(2029, 3, 4) - AWI(2026, 11, 2));
+    expect(c.drainingLeft).toBeGreaterThan(0);
+    expect(c.drainingLeft).toBeLessThan(c.workingLeft);
+  });
+
+  it("is not started (0%) before the wind-down window opens", () => {
+    const c = run();
+    expect(c.started).toBe(false);
+    expect(c.progress).toBe(0);
+    expect(c.windowStartAWI).toBe(AWI(2027, 0, 1));
+  });
+
+  it("finds the next protected stretch and its length", () => {
+    const c = run();
+    expect(c.current).toBeNull();
+    expect(c.nextGood).toMatchObject({ label: "Year-end wind-down", awi: AWI(2026, 11, 3), weeks: 2, daysAway: 5 });
+  });
+
+  it("reports the stretch you're in right now", () => {
+    const c = computeCountdown(buildContext(EXIT, baseline(), NOW), baseline(), DEFAULT_LAYERS, new Date(2026, 11, 26));
+    expect(c.current).toBe("Holiday closure");
+  });
+
+  it("lists the final promo season, review and vest in date order", () => {
+    const c = run();
+    const promo = c.lasts.find((l) => l.topic === "promo");
+    expect(promo && awiYear(promo.awi)).toBe(2027);
+    expect(promo && awiMonth(promo.awi)).toBe(8); // Sep 2027 — the role change ends the promo cycle
+    const vest = c.lasts.find((l) => l.topic === "vest");
+    expect(vest && awiYear(vest.awi)).toBe(2029); // vests run until the exit
+    expect(c.lasts.map((l) => l.awi)).toEqual([...c.lasts.map((l) => l.awi)].sort((a, b) => a - b));
+    expect(c.nextLast).toEqual(c.lasts[0]);
+  });
+
+  it("measures progress once the window has begun", () => {
+    const c = computeCountdown(buildContext(EXIT, baseline(), NOW), baseline(), DEFAULT_LAYERS, new Date(2028, 0, 10));
+    expect(c.started).toBe(true);
+    expect(c.progress).toBeGreaterThan(0.25);
+    expect(c.progress).toBeLessThan(0.75);
+    expect(c.lasts.find((l) => l.topic === "promo")?.passed).toBe(true);
   });
 });

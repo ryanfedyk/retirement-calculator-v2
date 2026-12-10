@@ -204,6 +204,9 @@ const icActive = (ctx: WindDownContext, a: number) => ctx.switchAMI >= 0 && a >=
 export function computeWeek(ctx: WindDownContext, st: WindDownState, y: number, m: number, wk: number): WeekModel {
   const E = ctx.exitYear;
   const a = AMI(y, m);
+  // Once the manager→IC role change has happened, the promo/perf treadmill drops
+  // away: an IC is off the promo cycle and the annual-review calibration.
+  const ic = icActive(ctx, a);
 
   // 1. Exit + after → Protected.
   if (a > ctx.exitAMI || (a === ctx.exitAMI && wk === 4)) {
@@ -261,16 +264,16 @@ export function computeWeek(ctx: WindDownContext, st: WindDownState, y: number, 
     if (m === 0) return { type: "coast", note: "Skip-level interim" };
     if (m === 1 && (wk === 1 || wk === 2)) return { type: "coast", note: "Comp calibration" };
     if (m === 2) {
-      if (wk === 2) return { type: "friction", note: "Promo & bonus", isMilestone: true };
-      if (wk === 3) return { type: "friction", note: "March RSU vest", isMilestone: true };
-      return { type: "friction", note: "Promo season" };
+      // Bonus + RSU vest still land; the promo friction only applies pre-IC.
+      if (wk === 2) return { type: ic ? "coast" : "friction", note: ic ? "Bonus + IC coast" : "Promo & bonus", isMilestone: true };
+      if (wk === 3) return { type: ic ? "coast" : "friction", note: "March RSU vest", isMilestone: true };
+      if (!ic) return { type: "friction", note: "Promo season" };
     }
     if (m === 5) return { type: "flow", note: wk <= 2 ? "Defining strategy" : "Vision & roadmap", isMilestone: wk === 1 };
     if (m === 7 && wk === 2) return { type: "coast", note: "Mathematical FI hit", isMilestone: true };
-    if (m === 8) return { type: "friction", note: wk <= 2 ? "Promo season" : "Promo calibration", isMilestone: wk === 1 };
+    if (m === 8 && !ic) return { type: "friction", note: wk <= 2 ? "Promo season" : "Promo calibration", isMilestone: wk === 1 };
     if (m === 11 && wk === 3) return { type: "protected", note: "Year-end wind-down" };
   } else {
-    const ic = icActive(ctx, a);
     if (m === 2 && (wk === 2 || wk === 3)) return { type: ic ? "coast" : "friction", note: wk === 2 ? (ic ? "Bonus + IC coast" : "Bonus + promo") : "March RSU vest", isMilestone: true };
     if (m === 5 && (wk === 1 || wk === 2)) return { type: "flow", note: "H2 product strategy" };
     if (m === 8 && (wk === 2 || wk === 3) && !ic) return { type: "friction", note: "Perf / promo cycle" };
@@ -303,7 +306,6 @@ function noteTopic(label: string): string | null {
 export function overlayMarkers(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers, y: number, m: number, wk: number): Marker[] {
   const out: Marker[] = [];
   const a = AMI(y, m);
-  const E = ctx.exitYear;
   const onLeave = (ctx.primaryActive && a >= ctx.stdStart && a <= ctx.stdEnd) || (ctx.reliefActive && a >= ctx.reliefStart && a <= ctx.reliefEnd);
   const onVacation = (m === 1 && wk === 3) || (m === 3 && wk === 4) || (m === 5 && wk <= 3) || (m === 11 && wk === 4);
   if (a >= ctx.exitAMI || onLeave || onVacation) return out;
@@ -313,10 +315,12 @@ export function overlayMarkers(ctx: WindDownContext, st: WindDownState, layers: 
   if (ctx.managerActive && a >= ctx.managerStart && a <= ctx.managerEnd) {
     out.push({ key: "mgr", label: "Manager transition", icon: "👔", energy: "coast", topic: "manager" });
   }
-  if (layers.promo && (m === 2 || (m === 8 && (y <= E - 2 || !ic)))) {
+  // An IC is off the promo cycle and the annual-review calibration, so neither
+  // marker shows once the role change has taken effect.
+  if (layers.promo && !ic && (m === 2 || m === 8)) {
     out.push({ key: "promo", label: "Promo season", icon: "📊", energy: "friction", topic: "promo" });
   }
-  if (layers.reviews) {
+  if (layers.reviews && !ic) {
     if (m === 0 && wk === 2) out.push({ key: "rev", label: "Annual review", icon: "📝", energy: "coast", topic: "review" });
     if (m === 2 && wk <= 2) out.push({ key: "perf", label: "Perf calibration", icon: "📝", energy: "friction", topic: "review" });
   }
@@ -380,8 +384,9 @@ export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number,
   if (ctx.managerActive && a >= ctx.managerStart && a <= ctx.managerEnd) return "New-manager ramp";
 
   if (y <= E - 2) {
-    const early = ["Skip-level interim", "Comp window", "Promo & RSU vest", "Q2 ramp", "Steady coast",
-      "Defining strategy", "Summer break", "Mathematical FI hit", "Promo season", "Q4 steady coast", "Q4 steady coast", "Year-end wind-down"];
+    const ic = icActive(ctx, a);
+    const early = ["Skip-level interim", "Comp window", ic ? "Bonus & RSU (coast)" : "Promo & RSU vest", "Q2 ramp", "Steady coast",
+      "Defining strategy", "Summer break", "Mathematical FI hit", ic ? "Late-summer coast" : "Promo season", "Q4 steady coast", "Q4 steady coast", "Year-end wind-down"];
     return early[m];
   }
   const ic = icActive(ctx, a);

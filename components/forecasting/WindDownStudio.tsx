@@ -257,9 +257,9 @@ export default function WindDownStudio() {
               {/* Event timing */}
               <div style={{ borderTop: `1px solid ${R.lineSoft}`, paddingTop: 14, display: "flex", flexDirection: "column", gap: 13 }}>
                 <div style={labelStyle}>Event timing</div>
-                <EventRow label="Team / role change" color={ENERGY_META.flow.mark} enabled={st.switchAMI >= 0} ami={st.switchAMI} years={ctx.years}
+                <EventRow label="Role change (manager → IC)" color={ENERGY_META.flow.mark} enabled={st.switchAMI >= 0} ami={st.switchAMI} years={ctx.years}
                   onToggle={(on) => patch({ switchAMI: on ? defaultAMI("switch", ctx.exitYear, ctx.years) : -1 })} onChange={(a) => patch({ switchAMI: a })}
-                  help="A ~5-month engaged-flow window: 1mo prep + the switch + a 3-month ramp into the new craft." />
+                  help="Step out of management into an individual-contributor role: a ~5-month engaged-flow window (1mo prep + the switch + a 3-month ramp). From the switch on, the promo cycles and annual reviews drop away." />
                 <EventRow label="Manager transition" color={ENERGY_META.coast.mark} enabled={st.managerAMI >= 0} ami={st.managerAMI} years={ctx.years}
                   onToggle={(on) => patch({ managerAMI: on ? defaultAMI("manager", ctx.exitYear, ctx.years) : -1 })} onChange={(a) => patch({ managerAMI: a })}
                   help="A ~2-month low-friction ramp under a new manager." />

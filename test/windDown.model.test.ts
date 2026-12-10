@@ -208,6 +208,51 @@ describe("computeCell — base + stacked markers", () => {
   });
 });
 
+describe("manager → IC role change drops the promo/review treadmill", () => {
+  const labels = (ms: Marker[]) => ms.map((m) => m.label);
+
+  it("after the switch, later years carry no promo or review overlays", () => {
+    const st = baseline(); // switch = Nov 2027, so all of 2028 is post-IC
+    const ctx = buildContext(EXIT, st, NOW);
+    expect(labels(overlayMarkers(ctx, st, ALL_ON, 2028, 2, 1))).not.toContain("Promo season");
+    expect(labels(overlayMarkers(ctx, st, ALL_ON, 2028, 2, 1))).not.toContain("Perf calibration");
+    expect(labels(overlayMarkers(ctx, st, ALL_ON, 2028, 0, 2))).not.toContain("Annual review");
+  });
+
+  it("after the switch, the March cadence coasts instead of promo friction", () => {
+    const st = baseline();
+    const ctx = buildContext(EXIT, st, NOW);
+    expect(computeWeek(ctx, st, 2028, 2, 2).type).toBe("coast");       // Mar E-1 bonus week
+    expect(computeWeek(ctx, st, 2028, 2, 2).note).toMatch(/IC coast/i);
+  });
+
+  it("an early switch drops the promo season in the same wind-down year", () => {
+    const early: WindDownState = { ...baseline(), switchAMI: AMI(2027, 0) }; // Jan 2027
+    const ctx = buildContext(EXIT, early, NOW);
+    expect(computeWeek(ctx, early, 2027, 8, 1).type).not.toBe("friction"); // Sep E-2, post-IC
+    expect(labels(overlayMarkers(ctx, early, ALL_ON, 2027, 8, 1))).not.toContain("Promo season");
+    expect(computeTheme(ctx, early, 2027, 8)).not.toMatch(/promo/i);
+  });
+
+  it("before the switch, the promo cycle and reviews still apply", () => {
+    const st = baseline(); // switch = Nov 2027
+    const ctx = buildContext(EXIT, st, NOW);
+    expect(computeWeek(ctx, st, 2027, 2, 1).type).toBe("friction");       // Mar E-2, pre-IC
+    expect(labels(overlayMarkers(ctx, st, ALL_ON, 2027, 2, 1))).toEqual(
+      expect.arrayContaining(["Promo season", "Perf calibration"]),
+    );
+  });
+
+  it("with no role change, the promo/review treadmill persists to the end", () => {
+    const noSwitch: WindDownState = { ...baseline(), switchAMI: -1 };
+    const ctx = buildContext(EXIT, noSwitch, NOW);
+    expect(labels(overlayMarkers(ctx, noSwitch, ALL_ON, 2028, 2, 1))).toEqual(
+      expect.arrayContaining(["Promo season", "Perf calibration"]),
+    );
+    expect(computeWeek(ctx, noSwitch, 2028, 8, 2).note).toMatch(/perf|promo/i); // Sep perf/promo cycle
+  });
+});
+
 describe("absolute week index helpers", () => {
   it("round-trips year/month/week", () => {
     const w = AWI(2028, 9, 3);

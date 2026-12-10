@@ -373,13 +373,10 @@ export default function WindDownStudio() {
                             const extra = layers.life ? (lifeByCell[`${year}-${m}-${wk}`] ?? []) : [];
                             const cell = computeCell(ctx, st, layers, year, m, wk, extra);
                             const bc = markerColors(cell.base);
-                            const milestone = cell.markers.some((mk) => mk.milestone);
                             return (
-                              <td key={m} style={{ padding: 2, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
+                              <td key={m} style={{ padding: 0, background: bc.tint, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
                                 <div className="wd-cell" style={{
-                                  position: "relative", minHeight: 44, borderRadius: 6, padding: "3px 4px", background: bc.tint,
-                                  border: `1px solid ${bc.border}`,
-                                  boxShadow: milestone ? `inset 0 0 0 1.5px color-mix(in oklab, ${bc.mark} 55%, transparent)` : "none",
+                                  position: "relative", minHeight: 44, padding: "5px 6px",
                                   opacity: cell.retired ? 0.72 : 1, display: "flex", flexDirection: "column", gap: 2,
                                 }}>
                                   <button className="wd-add" title="Add an item to this week" aria-label="Add an item to this week" onClick={() => openCreate(year, m, wk)}
@@ -459,7 +456,7 @@ function ItemEditor({ item, years, onChange, onDelete }: { item: CustomItem; yea
 
 // One plain text line per week item — the auto baseline note, your own items,
 // and the layer/life markers all read as text. The line is coloured by its
-// grade; the cell box is tinted by its most severe grade. Editable lines (the
+// grade; the cell is tinted by its most severe grade. Editable lines (the
 // baseline note and your items) are clickable and open the dialog. Text wraps
 // so the whole line is always visible.
 function Line({ mk, inset, onClick }: { mk: Marker; inset?: boolean; onClick?: () => void }) {
@@ -472,7 +469,7 @@ function Line({ mk, inset, onClick }: { mk: Marker; inset?: boolean; onClick?: (
       onClick={onClick}
       onKeyDown={interactive ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick?.(); } } : undefined}
       style={{ display: "block", fontSize: 11, fontWeight: mk.milestone ? 700 : 500, lineHeight: 1.25, color: c.ink, cursor: interactive ? "pointer" : "default", overflowWrap: "anywhere", paddingRight: inset ? 15 : 0 }}>
-      {mk.icon ? `${mk.icon} ` : ""}{mk.label}
+      {mk.label}
     </span>
   );
 }

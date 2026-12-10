@@ -12,7 +12,7 @@ import {
   type UserProfile,
 } from "@/config/sharedConfig";
 import type { DigestPrefs } from "@/lib/digest/schedule";
-import { DEFAULT_WIND_DOWN, type WindDownState } from "@/lib/windDown/model";
+import { DEFAULT_WIND_DOWN, migrateWindDown, type WindDownState } from "@/lib/windDown/model";
 
 const DEFAULT_DIGEST_PREFS: DigestPrefs = { optIn: false, hour: 7, tz: "", email: "" };
 
@@ -683,14 +683,14 @@ export const useFinancialStore = create<FinancialStore>()(
             ? state.primaryScenarioId! : activeScenarioId;
           const planHistory = mergeHistory(state.planHistory ?? [], s.planHistory ?? []);
           const digestPrefs = { ...DEFAULT_DIGEST_PREFS, ...s.digestPrefs, ...state.digestPrefs };
-          const windDown = state.windDown ? { ...DEFAULT_WIND_DOWN, ...state.windDown } : s.windDown;
+          const windDown = state.windDown ? (migrateWindDown(state.windDown) ?? { ...DEFAULT_WIND_DOWN }) : s.windDown;
           return { profile, snapshot: state.snapshot ?? s.snapshot, baseline, scenarios, activeScenarioId, primaryScenarioId, planHistory, digestPrefs, windDown, config };
         }),
       };
     },
     {
       name:    "horizon-financial-v10",
-      version: 14,
+      version: 15,
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({
         profile: s.profile, snapshot: s.snapshot, baseline: s.baseline, config: s.config,
@@ -756,6 +756,13 @@ export const useFinancialStore = create<FinancialStore>()(
         // values aren't reconstructable (only outputs were stored) — so clear it
         // once; it rebuilds correctly from the next monthly snapshot.
         (p as Partial<HorizonState>).planHistory = [];
+        // v15: the Wind-Down Studio now has a single calendar item type. Convert
+        // the retired per-week `overrides` map into single-week items so prior
+        // edits survive the unification.
+        if (p && (p as Partial<HorizonState>).windDown) {
+          const migrated = migrateWindDown((p as Partial<HorizonState>).windDown);
+          if (migrated) (p as Partial<HorizonState>).windDown = migrated;
+        }
         return p;
       },
     }

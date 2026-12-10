@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   AMI, AWI, awiYear, awiMonth, awiWk, buildContext, applyPreset, computeWeek, computeStats, computeTheme,
-  validateRelief, buildSummary, isPristine, isLegacyShape, DEFAULT_WIND_DOWN,
+  validateRelief, buildSummary, isPristine, isLegacyShape, DEFAULT_WIND_DOWN, migrateWindDown,
   overlayMarkers, computeCell, customMarkers, mostSevere, DEFAULT_LAYERS,
   type WindDownState, type WindDownLayers, type Marker, type CustomItem,
 } from "@/lib/windDown/model";
@@ -95,11 +95,6 @@ describe("computeWeek — the energy map", () => {
     const short: WindDownState = { ...st, leaveMonths: 3 };
     const sctx = buildContext(EXIT, short, NOW);
     expect(computeWeek(sctx, short, 2028, 9, 1).note).toMatch(/\(3 mo\)/);
-  });
-  it("an override wins and is flagged", () => {
-    const ed: WindDownState = { ...st, overrides: { "2028-5-1": { type: "friction", note: "crunch" } } };
-    const w = computeWeek(buildContext(EXIT, ed, NOW), ed, 2028, 5, 1);
-    expect(w).toMatchObject({ type: "friction", note: "crunch", isOverride: true });
   });
   it("LTD labels the taper instead of a hard stop", () => {
     const ltd = applyPreset("ltd", EXIT);
@@ -197,7 +192,7 @@ describe("computeCell — base + stacked markers", () => {
     const cell = computeCell(ctx, st, ALL_ON, 2027, 2, 1); // March wk1 = promo
     expect(cell.base).toBe("friction");
     expect(cell.markers[0].label).toBe("Promo season");
-    expect(cell.markers[0].editable).toBe(true);
+    expect(cell.markers[0].editable).toBeFalsy(); // the auto baseline note is not user-editable
     // the promo overlay is de-duped against the identical primary; perf review remains
     expect(cell.markers.map((m) => m.label)).toContain("Perf calibration");
     expect(cell.markers.filter((m) => m.label === "Promo season")).toHaveLength(1);
@@ -260,10 +255,15 @@ describe("custom multi-week items", () => {
     expect(computeCell(ctx, st, ALL_OFF, 2027, 5, 1).base).toBe("coast");
   });
 
-  it("an explicit dot-cycle override still wins over severity", () => {
-    const st: WindDownState = { ...baseline(), items: [mkItem({ energy: "friction" })], overrides: { "2027-6-1": { type: "protected", note: "Guarded" } } };
+  it("a single-week item (start == end) relabels and recolours just that week", () => {
+    const st: WindDownState = { ...baseline(), items: [{ id: "s", label: "Launch day", energy: "friction", startAWI: AWI(2027, 6, 2), endAWI: AWI(2027, 6, 2) }] };
     const ctx = buildContext(EXIT, st, NOW);
-    expect(computeCell(ctx, st, ALL_OFF, 2027, 6, 1).base).toBe("protected");
+    const cell = computeCell(ctx, st, ALL_OFF, 2027, 6, 2);
+    expect(cell.base).toBe("friction");
+    const item = cell.markers.find((m) => m.itemId === "s");
+    expect(item).toMatchObject({ label: "Launch day", editable: true });
+    // the adjacent week is untouched
+    expect(computeCell(ctx, st, ALL_OFF, 2027, 6, 3).markers.some((m) => m.itemId === "s")).toBe(false);
   });
 
   it("items survive a preset switch is a UI concern; model applyPreset clears them", () => {
@@ -275,6 +275,37 @@ describe("layers default", () => {
   it("life off, work rhythm on", () => {
     expect(DEFAULT_LAYERS).toEqual({ life: false, promo: true, reviews: true, vests: true });
     expect(DEFAULT_WIND_DOWN.layers).toEqual(DEFAULT_LAYERS);
+  });
+});
+
+describe("migrateWindDown — one item type", () => {
+  it("converts legacy per-week overrides into single-week items", () => {
+    const legacy = {
+      ...baseline(),
+      overrides: {
+        "2027-5-2": { type: "friction", note: "Crunch week" },
+        "2028-0-1": { type: "protected", note: "Sabbatical" },
+        "2027-3-3": { type: "coast", note: "—" }, // empty placeholder — dropped
+      },
+    };
+    const m = migrateWindDown(legacy)!;
+    expect("overrides" in m).toBe(false);
+    const labels = m.items.map((it) => it.label);
+    expect(labels).toEqual(expect.arrayContaining(["Crunch week", "Sabbatical"]));
+    expect(labels).not.toContain("—");
+    const crunch = m.items.find((it) => it.label === "Crunch week")!;
+    expect(crunch).toMatchObject({ energy: "friction", startAWI: AWI(2027, 5, 2), endAWI: AWI(2027, 5, 2) });
+  });
+  it("keeps any existing items and merges layers/defaults", () => {
+    const item: CustomItem = { id: "keep", label: "Trip", energy: "protected", startAWI: AWI(2027, 6, 1), endAWI: AWI(2027, 6, 3) };
+    const m = migrateWindDown({ ...baseline(), items: [item], overrides: { "2027-5-2": { type: "coast", note: "x" } } })!;
+    expect(m.items.some((it) => it.id === "keep")).toBe(true);
+    expect(m.items.length).toBe(2);
+    expect(m.layers).toEqual(expect.objectContaining(DEFAULT_LAYERS));
+  });
+  it("returns null for non-object input", () => {
+    expect(migrateWindDown(null)).toBeNull();
+    expect(migrateWindDown(undefined)).toBeNull();
   });
 });
 

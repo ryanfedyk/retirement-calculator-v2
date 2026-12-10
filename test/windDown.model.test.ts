@@ -255,6 +255,17 @@ describe("custom multi-week items", () => {
     expect(computeCell(ctx, st, ALL_OFF, 2027, 5, 1).base).toBe("coast");
   });
 
+  it("a user item suppresses the auto baseline note on its week (no duplicate)", () => {
+    const base = baseline();
+    const ctx = buildContext(EXIT, base, NOW);
+    // Mar 2027 wk1 has an auto "Promo season" note; adding an item there hides it.
+    expect(computeCell(ctx, base, ALL_OFF, 2027, 2, 1).markers.some((m) => m.key === "primary")).toBe(true);
+    const st: WindDownState = { ...base, items: [{ id: "p", label: "Mine", energy: "coast", startAWI: AWI(2027, 2, 1), endAWI: AWI(2027, 2, 1) }] };
+    const withItem = computeCell(buildContext(EXIT, st, NOW), st, ALL_OFF, 2027, 2, 1);
+    expect(withItem.markers.some((m) => m.key === "primary")).toBe(false);
+    expect(withItem.markers.map((m) => m.itemId)).toContain("p");
+  });
+
   it("a single-week item (start == end) relabels and recolours just that week", () => {
     const st: WindDownState = { ...baseline(), items: [{ id: "s", label: "Launch day", energy: "friction", startAWI: AWI(2027, 6, 2), endAWI: AWI(2027, 6, 2) }] };
     const ctx = buildContext(EXIT, st, NOW);

@@ -102,17 +102,7 @@ export default function WindDownStudio() {
   const patch = (p: Partial<WindDownState>) => setWindDown({ ...st, ...p, activePreset: "custom" });
   const setPreset = (key: string) => setWindDown({ ...applyPreset(key, exitYear), layers, items });  // keep layers + custom items
   const setLayer = (k: keyof WindDownLayers, on: boolean) => setWindDown({ ...st, layers: { ...layers, [k]: on } });
-  const resetEdits = () => setWindDown({ ...st, overrides: {}, themes: {} });
-  const cycleCell = (y: number, m: number, wk: number, curType: EnergyState, note: string) => {
-    const next = ENERGY_ORDER[(ENERGY_ORDER.indexOf(curType) + 1) % ENERGY_ORDER.length];
-    setWindDown({ ...st, overrides: { ...st.overrides, [`${y}-${m}-${wk}`]: { type: next, note } }, activePreset: "custom" });
-  };
-  const editNote = (y: number, m: number, wk: number, note: string, type: EnergyState) => {
-    const clean = note.trim() || "—";
-    const cur = st.overrides[`${y}-${m}-${wk}`];
-    if (cur && cur.type === type && cur.note === clean) return;
-    setWindDown({ ...st, overrides: { ...st.overrides, [`${y}-${m}-${wk}`]: { type, note: clean } }, activePreset: "custom" });
-  };
+  const resetEdits = () => setWindDown({ ...st, items: [], themes: {} });
   const editTheme = (y: number, m: number, text: string) => {
     const clean = text.trim() || "—";
     if (st.themes[`${y}-${m}`] === clean) return;
@@ -127,6 +117,7 @@ export default function WindDownStudio() {
   const addItem = () => addItemAt(ctx.years[0], 0, 1);
   const updateItem = (id: string, p: Partial<CustomItem>) => setWindDown({ ...st, items: items.map((it) => (it.id === id ? { ...it, ...p } : it)), activePreset: "custom" });
   const deleteItem = (id: string) => setWindDown({ ...st, items: items.filter((it) => it.id !== id), activePreset: "custom" });
+  const cycleItemEnergy = (id: string, cur: EnergyState) => updateItem(id, { energy: ENERGY_ORDER[(ENERGY_ORDER.indexOf(cur) + 1) % ENERGY_ORDER.length] });
   const copySummary = async () => { try { await navigator.clipboard.writeText(buildSummary(ctx, st)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* blocked */ } };
 
   const currentSeason = seasons[currentIndex];
@@ -147,9 +138,10 @@ export default function WindDownStudio() {
           {source === "building" && <Badge icon={<Loader2 size={10} className="wd-spin" />}>Personalizing…</Badge>}
         </div>
         <p style={{ fontSize: 13.5, color: R.inkSoft, lineHeight: 1.55, margin: "8px 0 0", maxWidth: 720 }}>
-          Map the last stretch of work week by week. Toggle layers up top, hit <strong>Customize</strong> to set timing and add
-          your own items, and hover a week for a <strong>+</strong> to drop something new onto it. Each week takes the colour of
-          its most demanding item. This is a planning layer; it doesn&apos;t change your financial projection.
+          Map the last stretch of work week by week. Toggle layers up top, hit <strong>Customize</strong> to set timing, and
+          hover any week for a <strong>+</strong> to drop an item onto it — one kind of thing: tap its dot to grade it, type to
+          rename, drag its span in Customize. Each week takes the colour of its most demanding item. This is a planning layer;
+          it doesn&apos;t change your financial projection.
         </p>
       </div>
 
@@ -320,7 +312,7 @@ export default function WindDownStudio() {
                     </div>
                   );
                 })}
-                <div style={{ fontSize: 10.5, color: R.inkFaint, lineHeight: 1.45, marginTop: 2 }}>A week takes the colour of its most severe item. Click a cell&apos;s dot to force a state; click any week or Focus label to edit the text.</div>
+                <div style={{ fontSize: 10.5, color: R.inkFaint, lineHeight: 1.45, marginTop: 2 }}>A week takes the colour of its most severe item. Hover any week and hit <strong>+</strong> to add an item, then tap its dot to change the grade, type to rename, or drag its span in Customize.</div>
               </div>
             </div>
           </aside>
@@ -372,7 +364,9 @@ export default function WindDownStudio() {
                             const extra = layers.life ? (lifeByCell[`${year}-${m}-${wk}`] ?? []) : [];
                             const cell = computeCell(ctx, st, layers, year, m, wk, extra);
                             const primary = cell.markers[0];
-                            const extras = cell.markers.slice(1);
+                            const rest = cell.markers.slice(1);
+                            const userItems = rest.filter((mk) => mk.itemId);
+                            const otherMarks = rest.filter((mk) => !mk.itemId);
                             const bc = markerColors(cell.base);
                             const pc = markerColors(primary.energy);
                             return (
@@ -383,17 +377,16 @@ export default function WindDownStudio() {
                                   opacity: cell.retired ? 0.72 : 1, display: "flex", flexDirection: "column", gap: 3,
                                 }}>
                                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
-                                    <button title={`${ENERGY_META[cell.base].label} — click to cycle`} aria-label={`${ENERGY_META[cell.base].label}, click to cycle`} onClick={() => cycleCell(year, m, wk, cell.base, primary.label)}
-                                      style={{ width: 10, height: 10, borderRadius: "50%", background: bc.mark, border: "none", cursor: "pointer", flexShrink: 0, padding: 0 }} />
-                                    <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
-                                      {cell.isOverride && <span style={{ fontSize: 7.5, letterSpacing: "0.05em", textTransform: "uppercase", color: bc.ink, opacity: 0.7 }}>edited</span>}
-                                      <button className="wd-add" title="Add an item to this week" aria-label="Add an item to this week" onClick={() => addItemAt(year, m, wk)}
-                                        style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, borderRadius: 4, border: `1px solid ${R.line}`, background: R.card2, color: R.inkSoft, cursor: "pointer", padding: 0 }}><Plus size={10} /></button>
-                                    </div>
+                                    <span title={ENERGY_META[cell.base].label} aria-label={ENERGY_META[cell.base].label}
+                                      style={{ width: 10, height: 10, borderRadius: "50%", background: bc.mark, flexShrink: 0 }} />
+                                    <button className="wd-add" title="Add an item to this week" aria-label="Add an item to this week" onClick={() => addItemAt(year, m, wk)}
+                                      style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, borderRadius: 4, border: `1px solid ${R.line}`, background: R.card2, color: R.inkSoft, cursor: "pointer", padding: 0 }}><Plus size={10} /></button>
                                   </div>
-                                  <Editable text={primary.label} ariaLabel={`${MONTHS[m]} ${year} week ${wk}`} onCommit={(v) => editNote(year, m, wk, v, cell.base)}
-                                    style={{ fontSize: 10.5, lineHeight: 1.2, color: pc.ink, fontWeight: primary.milestone ? 600 : 500, borderRadius: 4, padding: "1px 2px", wordBreak: "break-word" }} />
-                                  {extras.length > 0 && <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{extras.map((mk) => <MarkerChip key={mk.key} mk={mk} />)}</div>}
+                                  <div title="The plan's auto-mapped week — add an item to layer your own" style={{ fontSize: 10.5, lineHeight: 1.2, color: pc.ink, fontWeight: primary.milestone ? 600 : 500, padding: "1px 2px", wordBreak: "break-word" }}>{primary.label}</div>
+                                  {userItems.length > 0 && <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{userItems.map((mk) => (
+                                    <ItemPill key={mk.key} mk={mk} onRename={(v) => updateItem(mk.itemId!, { label: v })} onCycle={() => cycleItemEnergy(mk.itemId!, mk.energy as EnergyState)} onDelete={() => deleteItem(mk.itemId!)} />
+                                  ))}</div>}
+                                  {otherMarks.length > 0 && <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>{otherMarks.map((mk) => <MarkerChip key={mk.key} mk={mk} />)}</div>}
                                 </div>
                               </td>
                             );
@@ -412,6 +405,7 @@ export default function WindDownStudio() {
       <style>{`.wd-spin{animation:wd-spin 1s linear infinite}@keyframes wd-spin{to{transform:rotate(360deg)}}
         .wd-noscroll{scrollbar-width:none}.wd-noscroll::-webkit-scrollbar{display:none}
         .wd-add{opacity:0.28;transition:opacity 0.12s}.wd-cell:hover .wd-add{opacity:1}
+        .wd-pill-x{opacity:0;transition:opacity 0.12s}.wd-pill:hover .wd-pill-x,.wd-pill:focus-within .wd-pill-x{opacity:0.7}.wd-pill-x:hover{opacity:1!important}
         [data-wd-edit]:hover{background:${R.card2}!important}
         [data-wd-edit]:focus{outline:none;background:${R.card2}!important;box-shadow:0 0 0 2px color-mix(in oklab, ${R.accent} 45%, transparent)}`}</style>
     </div>
@@ -456,6 +450,24 @@ function MarkerChip({ mk }: { mk: Marker }) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", fontSize: 9.5, fontWeight: 600, lineHeight: 1.1, padding: "2px 6px", borderRadius: 999, background: c.tint, border: `1px solid ${c.border}`, color: c.ink, maxWidth: "100%" }}>
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mk.label}</span>
+    </span>
+  );
+}
+
+// A user item, right on the grid: tap the dot to change its grade, type to
+// rename, tap × to remove. The one editable thing on the calendar.
+function ItemPill({ mk, onRename, onCycle, onDelete }: { mk: Marker; onRename: (v: string) => void; onCycle: () => void; onDelete: () => void }) {
+  const c = markerColors(mk.energy);
+  return (
+    <span className="wd-pill" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 9.5, fontWeight: 600, lineHeight: 1.1, padding: "2px 5px", borderRadius: 999, background: c.tint, border: `1px solid ${c.border}`, color: c.ink, maxWidth: "100%" }}>
+      <button title={`${ENERGY_META[mk.energy as EnergyState]?.label ?? "Grade"} — click to change`} aria-label={`Change grade (now ${ENERGY_META[mk.energy as EnergyState]?.short ?? ""})`} onClick={onCycle}
+        style={{ width: 8, height: 8, borderRadius: "50%", background: c.mark, border: "none", cursor: "pointer", flexShrink: 0, padding: 0 }} />
+      <span data-wd-edit contentEditable suppressContentEditableWarning role="textbox" aria-label="Item name" spellCheck={false}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.target as HTMLElement).blur(); } }}
+        onBlur={(e) => { const v = (e.currentTarget.textContent ?? "").trim(); if (v && v !== mk.label) onRename(v); }}
+        style={{ cursor: "text", outline: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 8, borderRadius: 3, padding: "0 1px" }}>{mk.label}</span>
+      <button title="Remove item" aria-label="Remove item" onClick={onDelete} className="wd-pill-x"
+        style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 12, height: 12, borderRadius: 3, border: "none", background: "transparent", color: c.ink, cursor: "pointer", flexShrink: 0, padding: 0 }}><X size={9} /></button>
     </span>
   );
 }

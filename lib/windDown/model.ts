@@ -55,7 +55,9 @@ export interface WindDownLayers {
 }
 export const DEFAULT_LAYERS: WindDownLayers = { life: false, promo: true, reviews: true, vests: true };
 
-/** A user-created item spanning one or more weeks, independent of the presets. */
+/** A user-created item spanning one or more weeks, independent of the presets.
+ *  This is the ONE user-facing thing on the calendar: a labelled, graded pill
+ *  covering 1+ weeks. A single-week edit is just an item with startAWI == endAWI. */
 export interface CustomItem { id: string; label: string; energy: EnergyState; startAWI: number; endAWI: number; }
 
 export interface WindDownState {
@@ -68,8 +70,7 @@ export interface WindDownState {
   exitAMI: number;           // exit month; -1 = derive (April of the plan's exit year)
   ltd: boolean;              // end on a long-term-disability taper rather than a hard stop
   layers: WindDownLayers;    // which overlay markers the grid shows
-  items: CustomItem[];       // user-created multi-week items (outside the presets)
-  overrides: Record<string, { type: EnergyState; note: string }>; // `${y}-${m}-${wk}`
+  items: CustomItem[];       // user items — the single editable thing on the calendar
   themes: Record<string, string>;                                  // `${y}-${m}`
 }
 
@@ -101,7 +102,7 @@ export const DEFAULT_WIND_DOWN: WindDownState = {
   reliefStartAMI: -1, exitAMI: -1, ltd: false,
   layers: { ...DEFAULT_LAYERS },
   items: [],
-  overrides: {}, themes: {},
+  themes: {},
 };
 
 /** True when a stored value predates the AMI event model (needs a reseed). */
@@ -113,7 +114,32 @@ export function isLegacyShape(st: Partial<WindDownState> & Record<string, unknow
 export function isPristine(st: WindDownState): boolean {
   return st.switchAMI < 0 && st.managerAMI < 0 && st.leaveStartAMI < 0 && st.reliefStartAMI < 0
     && st.exitAMI < 0 && !st.ltd && (st.items?.length ?? 0) === 0
-    && Object.keys(st.overrides).length === 0 && Object.keys(st.themes).length === 0;
+    && Object.keys(st.themes ?? {}).length === 0;
+}
+
+/** Normalise any stored shape into the current one. Converts the retired
+ *  per-week `overrides` map (the old "edit text directly in a week box" type)
+ *  into single-week items, so there is now a single kind of calendar item and
+ *  nothing a user previously typed is lost. */
+export function migrateWindDown(raw: unknown): WindDownState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Partial<WindDownState> & { overrides?: Record<string, { type: EnergyState; note: string }> };
+  const items: CustomItem[] = Array.isArray(r.items) ? [...r.items] : [];
+  const legacy = r.overrides;
+  if (legacy && typeof legacy === "object") {
+    for (const [key, ov] of Object.entries(legacy)) {
+      if (!ov || typeof ov !== "object") continue;
+      const [y, m, wk] = key.split("-").map(Number);
+      if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(wk)) continue;
+      const awi = AWI(y, m, wk);
+      const note = (ov.note ?? "").trim();
+      if (!note || note === "—") continue; // empty placeholder — nothing to carry over
+      items.push({ id: `mig-${key}`, label: note, energy: ov.type ?? "coast", startAWI: awi, endAWI: awi });
+    }
+  }
+  const { overrides, ...rest } = r as WindDownState & { overrides?: unknown };
+  void overrides;
+  return { ...DEFAULT_WIND_DOWN, ...rest, items, layers: { ...DEFAULT_LAYERS, ...(r.layers ?? {}) }, themes: { ...(r.themes ?? {}) } };
 }
 
 // ── Derived context from the live plan ──────────────────────────────────────
@@ -164,7 +190,7 @@ export function buildContext(exitYear: number, st: WindDownState, nowYear: numbe
 // ── Modeling ────────────────────────────────────────────────────────────────
 export interface WeekModel {
   type: EnergyState; note: string;
-  isMilestone?: boolean; isRetired?: boolean; isOverride?: boolean;
+  isMilestone?: boolean; isRetired?: boolean;
 }
 
 /** 5-month engaged-flow envelope around a team/role change: 1m prep + switch + 3m ramp. */
@@ -176,9 +202,6 @@ function switchPhase(ctx: WindDownContext, a: number): "prep" | "switch" | "ramp
 const icActive = (ctx: WindDownContext, a: number) => ctx.switchAMI >= 0 && a >= ctx.switchAMI;
 
 export function computeWeek(ctx: WindDownContext, st: WindDownState, y: number, m: number, wk: number): WeekModel {
-  const ov = st.overrides[`${y}-${m}-${wk}`];
-  if (ov) return { ...ov, isOverride: true };
-
   const E = ctx.exitYear;
   const a = AMI(y, m);
 
@@ -262,8 +285,8 @@ export function computeWeek(ctx: WindDownContext, st: WindDownState, y: number, 
 // so promo season + an annual review + a manager transition can all land on the
 // same week. `computeWeek` gives the base + primary note; overlays add the rest.
 export type MarkerEnergy = EnergyState | "life";
-export interface Marker { key: string; label: string; icon?: string; energy: MarkerEnergy; milestone?: boolean; editable?: boolean; topic?: string; }
-export interface CellModel { base: EnergyState; markers: Marker[]; isOverride: boolean; retired: boolean; }
+export interface Marker { key: string; label: string; icon?: string; energy: MarkerEnergy; milestone?: boolean; editable?: boolean; topic?: string; itemId?: string; }
+export interface CellModel { base: EnergyState; markers: Marker[]; retired: boolean }
 
 /** Coarse topic of a note, so an overlay doesn't repeat what the primary already says. */
 function noteTopic(label: string): string | null {
@@ -304,20 +327,21 @@ export function overlayMarkers(ctx: WindDownContext, st: WindDownState, layers: 
   return out;
 }
 
-/** User-created items (any energy) that cover a given week. */
+/** User-created items (any energy) that cover a given week. These are the one
+ *  editable thing on the grid, so each marker carries its item id + editable. */
 export function customMarkers(st: WindDownState, y: number, m: number, wk: number): Marker[] {
   const w = AWI(y, m, wk);
   return (st.items ?? [])
     .filter((it) => { const lo = Math.min(it.startAWI, it.endAWI), hi = Math.max(it.startAWI, it.endAWI); return w >= lo && w <= hi; })
-    .map((it) => ({ key: `item-${it.id}`, label: it.label || "Item", energy: it.energy }));
+    .map((it) => ({ key: `item-${it.id}`, label: it.label || "Item", energy: it.energy, editable: true, itemId: it.id }));
 }
 
-/** The full cell: base energy + the primary note + overlay markers + custom items
- *  + any extra (life-event) markers. The base takes the MOST SEVERE grading among
- *  all energy markers (life excluded) — unless the week was explicitly set. */
+/** The full cell: the auto baseline note (markers[0], not user-editable) + overlay
+ *  markers + the user's items + any extra (life-event) markers. The base takes the
+ *  MOST SEVERE grading among all energy markers (life excluded). */
 export function computeCell(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers, y: number, m: number, wk: number, extra: Marker[] = []): CellModel {
   const w = computeWeek(ctx, st, y, m, wk);
-  const markers: Marker[] = [{ key: "primary", label: w.note, energy: w.type, milestone: w.isMilestone, editable: true }];
+  const markers: Marker[] = [{ key: "primary", label: w.note, energy: w.type, milestone: w.isMilestone }];
   const ptopic = noteTopic(w.note);
   for (const ov of overlayMarkers(ctx, st, layers, y, m, wk)) {
     if (ov.label === w.note) continue;
@@ -328,8 +352,7 @@ export function computeCell(ctx: WindDownContext, st: WindDownState, layers: Win
   for (const ex of extra) markers.push(ex);
 
   const energies = markers.filter((mk) => mk.energy !== "life").map((mk) => mk.energy as EnergyState);
-  const base = w.isOverride ? w.type : mostSevere(energies);
-  return { base, markers, isOverride: !!w.isOverride, retired: !!w.isRetired };
+  return { base: mostSevere(energies), markers, retired: !!w.isRetired };
 }
 
 export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number, m: number): string {
@@ -411,7 +434,7 @@ export const PRESETS: Preset[] = [
 export function applyPreset(key: string, exitYear: number): WindDownState {
   const E = Number.isFinite(exitYear) && exitYear > new Date().getFullYear() ? exitYear : new Date().getFullYear() + 3;
   const base: WindDownState = {
-    ...DEFAULT_WIND_DOWN, activePreset: key, overrides: {}, themes: {},
+    ...DEFAULT_WIND_DOWN, activePreset: key, themes: {},
     managerAMI: AMI(E - 2, 3),       // a new manager in spring of the first wind-down year
     leaveStartAMI: AMI(E - 1, 9),    // 6-month medical leave: Oct (E-1) → Mar (E)
     leaveMonths: 6,

@@ -189,31 +189,31 @@ export default function WindDownStudio() {
         </div>
       </div>
 
-      {/* ── Quick-bar: layer toggles + Customize ── */}
-      <div style={{ ...cardStyle, padding: "10px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span style={{ ...labelStyle, marginRight: 2 }}>Layers</span>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", flex: 1 }}>
+      {/* ── Quick-bar: layer toggles + Customize (single row; pills scroll on mobile) ── */}
+      <div style={{ ...cardStyle, padding: "9px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "nowrap" }}>
+        {!isMobile && <span style={{ ...labelStyle, flexShrink: 0 }}>Layers</span>}
+        <div className="wd-noscroll" style={{ display: "flex", gap: 6, flexWrap: "nowrap", flex: 1, minWidth: 0, overflowX: "auto" }}>
           {LAYER_DEFS.map((l) => {
             const on = !!layers[l.key] && !l.disabled;
             return (
               <button key={l.key} onClick={() => !l.disabled && setLayer(l.key, !layers[l.key])} disabled={l.disabled}
                 title={l.disabled ? "No kids' milestones in this window" : undefined}
                 style={{
-                  display: "inline-flex", alignItems: "center", gap: 6, cursor: l.disabled ? "not-allowed" : "pointer",
+                  flexShrink: 0, whiteSpace: "nowrap", cursor: l.disabled ? "not-allowed" : "pointer",
                   fontSize: 12, fontWeight: 600, padding: "5px 11px", borderRadius: 999,
-                  border: `1px solid ${on ? l.color : R.line}`, background: on ? `color-mix(in oklab, ${l.color} 13%, ${R.card})` : R.card,
+                  border: `1px solid ${on ? l.color : R.line}`, background: on ? `color-mix(in oklab, ${l.color} 14%, ${R.card})` : R.card,
                   color: on ? markerColors(l.key === "vests" ? "flow" : l.key === "life" ? "life" : "friction").ink : R.inkFaint, opacity: l.disabled ? 0.5 : 1,
                 }}>
-                <span style={{ width: 8, height: 8, borderRadius: "50%", background: on ? l.color : R.line }} />{l.label}
+                {l.label}
               </button>
             );
           })}
         </div>
         <button onClick={() => setSettingsOpen((v) => !v)} style={{
-          display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 14px", borderRadius: 10,
+          flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 13px", borderRadius: 10,
           border: `1px solid ${R.accent}`, background: settingsOpen ? R.accent : `color-mix(in oklab, ${R.accent} 12%, ${R.card})`, color: settingsOpen ? "#fff" : R.accentInk,
         }}>
-          <SlidersHorizontal size={14} /> Customize
+          <SlidersHorizontal size={14} />{!isMobile && " Customize"}
         </button>
       </div>
 
@@ -410,6 +410,7 @@ export default function WindDownStudio() {
       </div>
 
       <style>{`.wd-spin{animation:wd-spin 1s linear infinite}@keyframes wd-spin{to{transform:rotate(360deg)}}
+        .wd-noscroll{scrollbar-width:none}.wd-noscroll::-webkit-scrollbar{display:none}
         .wd-add{opacity:0.28;transition:opacity 0.12s}.wd-cell:hover .wd-add{opacity:1}
         [data-wd-edit]:hover{background:${R.card2}!important}
         [data-wd-edit]:focus{outline:none;background:${R.card2}!important;box-shadow:0 0 0 2px color-mix(in oklab, ${R.accent} 45%, transparent)}`}</style>
@@ -453,8 +454,7 @@ function ItemEditor({ item, years, onChange, onDelete }: { item: CustomItem; yea
 function MarkerChip({ mk }: { mk: Marker }) {
   const c = markerColors(mk.energy);
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 9.5, fontWeight: 600, lineHeight: 1.1, padding: "2px 6px", borderRadius: 999, background: c.tint, border: `1px solid ${c.border}`, color: c.ink, maxWidth: "100%" }}>
-      {mk.icon && <span style={{ fontSize: 9 }}>{mk.icon}</span>}
+    <span style={{ display: "inline-flex", alignItems: "center", fontSize: 9.5, fontWeight: 600, lineHeight: 1.1, padding: "2px 6px", borderRadius: 999, background: c.tint, border: `1px solid ${c.border}`, color: c.ink, maxWidth: "100%" }}>
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mk.label}</span>
     </span>
   );

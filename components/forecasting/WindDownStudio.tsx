@@ -508,7 +508,7 @@ function EventRow({ label, color, enabled, ami, years, onToggle, onChange, help,
 
 function Select({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} style={{ width: "100%", minWidth: 0, padding: "7px 9px", borderRadius: 9, border: `1px solid ${R.line}`, background: R.card2, color: R.ink, fontSize: 12, fontFamily: "inherit", cursor: "pointer" }}>
+    <select value={value} onChange={(e) => onChange(e.target.value)} style={{ width: "100%", minWidth: 0, padding: "7px 30px 7px 10px", borderRadius: 9, border: `1px solid ${R.line}`, backgroundColor: R.card2, color: R.ink, fontSize: 12, fontFamily: "inherit", cursor: "pointer", appearance: "none", WebkitAppearance: "none", MozAppearance: "none", backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2353625a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")`, backgroundRepeat: "no-repeat", backgroundPosition: "right 11px center" }}>
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   );

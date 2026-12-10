@@ -92,8 +92,6 @@ export default function WindDownStudio() {
   const [copied, setCopied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogState | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [dropKey, setDropKey] = useState<string | null>(null);
 
   // Seed the baseline scenario once on a fresh/legacy state so the map is never empty.
   const seeded = useRef(false);
@@ -132,14 +130,6 @@ export default function WindDownStudio() {
   };
   const deleteFromDialog = (d: DialogState) => { if (d.id) deleteItem(d.id); setDialog(null); };
 
-  // ── Drag-and-drop: move an item's whole span onto the dropped week ──────────
-  const moveItemTo = (id: string, awi: number) => {
-    const it = items.find((x) => x.id === id);
-    if (!it) return;
-    const span = Math.abs(it.endAWI - it.startAWI);
-    updateItem(id, { startAWI: awi, endAWI: awi + span });
-  };
-
   const currentSeason = seasons[currentIndex];
   const LAYER_DEFS: { key: keyof WindDownLayers; label: string; color: string; disabled?: boolean }[] = [
     { key: "life", label: "Life events", color: LIFE_COLOR, disabled: !hasLife },
@@ -158,10 +148,9 @@ export default function WindDownStudio() {
           {source === "building" && <Badge icon={<Loader2 size={10} className="wd-spin" />}>Personalizing…</Badge>}
         </div>
         <p style={{ fontSize: 13.5, color: R.inkSoft, lineHeight: 1.55, margin: "8px 0 0", maxWidth: 720 }}>
-          Map the last stretch of work week by week. Everything on the grid is one kind of thing — a pill. Click any pill to
-          edit it, hover a week and hit <strong>+</strong> to add one, and drag a pill to another week to move it. Set timing in
-          the dialog or the <strong>Customize</strong> panel. Each week takes the colour of its most demanding item. This is a
-          planning layer; it doesn&apos;t change your financial projection.
+          Map the last stretch of work week by week. Click any line to edit it, and hover a week and hit <strong>+</strong> to
+          add one. Set the timing in the dialog or the <strong>Customize</strong> panel. Each week box is coloured by its most
+          demanding item. This is a planning layer; it doesn&apos;t change your financial projection.
         </p>
       </div>
 
@@ -332,7 +321,7 @@ export default function WindDownStudio() {
                     </div>
                   );
                 })}
-                <div style={{ fontSize: 10.5, color: R.inkFaint, lineHeight: 1.45, marginTop: 2 }}>A week takes the colour of its most severe item. Click any pill to edit it in a dialog, hit <strong>+</strong> on a week to add one, or drag a pill to another week to move it.</div>
+                <div style={{ fontSize: 10.5, color: R.inkFaint, lineHeight: 1.45, marginTop: 2 }}>A week box takes the colour of its most severe item. Click any line to edit it in a dialog, or hit <strong>+</strong> on a week to add one.</div>
               </div>
             </div>
           </aside>
@@ -384,36 +373,25 @@ export default function WindDownStudio() {
                             const extra = layers.life ? (lifeByCell[`${year}-${m}-${wk}`] ?? []) : [];
                             const cell = computeCell(ctx, st, layers, year, m, wk, extra);
                             const bc = markerColors(cell.base);
-                            const cellKey = `${year}-${m}-${wk}`;
                             const milestone = cell.markers.some((mk) => mk.milestone);
-                            const isDropTarget = dropKey === cellKey;
                             return (
-                              <td key={m} style={{ padding: 3, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
-                                <div className="wd-cell"
-                                  onDragOver={dragId ? (e) => { e.preventDefault(); if (dropKey !== cellKey) setDropKey(cellKey); } : undefined}
-                                  onDragLeave={dragId ? () => setDropKey((k) => (k === cellKey ? null : k)) : undefined}
-                                  onDrop={dragId ? (e) => { e.preventDefault(); moveItemTo(dragId, AWI(year, m, wk)); setDragId(null); setDropKey(null); } : undefined}
-                                  style={{
-                                    minHeight: 46, borderRadius: 8, padding: "5px 6px", background: bc.tint,
-                                    border: `1px solid ${isDropTarget ? R.accent : bc.border}`,
-                                    boxShadow: isDropTarget ? `0 0 0 2px color-mix(in oklab, ${R.accent} 45%, transparent)` : milestone ? `inset 0 0 0 1.5px color-mix(in oklab, ${bc.mark} 55%, transparent)` : "none",
-                                    opacity: cell.retired ? 0.72 : 1, display: "flex", flexDirection: "column", gap: 3,
-                                  }}>
-                                  <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 4, minHeight: 14 }}>
-                                    <button className="wd-add" title="Add an item to this week" aria-label="Add an item to this week" onClick={() => openCreate(year, m, wk)}
-                                      style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, borderRadius: 4, border: `1px solid ${R.line}`, background: R.card2, color: R.inkSoft, cursor: "pointer", padding: 0 }}><Plus size={10} /></button>
-                                  </div>
-                                  <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                                    {cell.markers.map((mk) => {
-                                      if (mk.itemId) {
-                                        const it = items.find((x) => x.id === mk.itemId);
-                                        return <Chip key={mk.key} mk={mk} onClick={it ? () => openEdit(it) : undefined}
-                                          draggable onDragStart={() => setDragId(mk.itemId!)} onDragEnd={() => { setDragId(null); setDropKey(null); }} />;
-                                      }
-                                      if (mk.key === "primary") return <Chip key={mk.key} mk={mk} onClick={() => openCreate(year, m, wk, { label: mk.label, energy: mk.energy as EnergyState })} />;
-                                      return <Chip key={mk.key} mk={mk} />;
-                                    })}
-                                  </div>
+                              <td key={m} style={{ padding: 2, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
+                                <div className="wd-cell" style={{
+                                  position: "relative", minHeight: 44, borderRadius: 6, padding: "3px 4px", background: bc.tint,
+                                  border: `1px solid ${bc.border}`,
+                                  boxShadow: milestone ? `inset 0 0 0 1.5px color-mix(in oklab, ${bc.mark} 55%, transparent)` : "none",
+                                  opacity: cell.retired ? 0.72 : 1, display: "flex", flexDirection: "column", gap: 2,
+                                }}>
+                                  <button className="wd-add" title="Add an item to this week" aria-label="Add an item to this week" onClick={() => openCreate(year, m, wk)}
+                                    style={{ position: "absolute", top: 2, right: 2, display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, borderRadius: 4, border: `1px solid ${R.line}`, background: R.card2, color: R.inkSoft, cursor: "pointer", padding: 0, zIndex: 1 }}><Plus size={10} /></button>
+                                  {cell.markers.map((mk, i) => {
+                                    if (mk.itemId) {
+                                      const it = items.find((x) => x.id === mk.itemId);
+                                      return <Line key={mk.key} mk={mk} inset={i === 0} onClick={it ? () => openEdit(it) : undefined} />;
+                                    }
+                                    if (mk.key === "primary") return <Line key={mk.key} mk={mk} inset={i === 0} onClick={() => openCreate(year, m, wk, { label: mk.label, energy: mk.energy as EnergyState })} />;
+                                    return <Line key={mk.key} mk={mk} inset={i === 0} />;
+                                  })}
                                 </div>
                               </td>
                             );
@@ -437,9 +415,9 @@ export default function WindDownStudio() {
 
       <style>{`.wd-spin{animation:wd-spin 1s linear infinite}@keyframes wd-spin{to{transform:rotate(360deg)}}
         .wd-noscroll{scrollbar-width:none}.wd-noscroll::-webkit-scrollbar{display:none}
-        .wd-add{opacity:0.28;transition:opacity 0.12s}.wd-cell:hover .wd-add{opacity:1}
-        .wd-chip-i{transition:filter 0.12s,box-shadow 0.12s}.wd-chip-i:hover{filter:brightness(0.97)}
-        .wd-chip-i:focus-visible{outline:none;box-shadow:0 0 0 2px color-mix(in oklab, ${R.accent} 55%, transparent)}
+        .wd-add{opacity:0;transition:opacity 0.12s}.wd-cell:hover .wd-add,.wd-add:focus-visible{opacity:1}
+        .wd-line-i{transition:background 0.12s;border-radius:3px}.wd-line-i:hover{background:color-mix(in oklab, ${R.ink} 7%, transparent)}
+        .wd-line-i:focus-visible{outline:none;box-shadow:0 0 0 2px color-mix(in oklab, ${R.accent} 55%, transparent)}
         [data-wd-edit]:hover{background:${R.card2}!important}
         [data-wd-edit]:focus{outline:none;background:${R.card2}!important;box-shadow:0 0 0 2px color-mix(in oklab, ${R.accent} 45%, transparent)}`}</style>
     </div>
@@ -479,24 +457,22 @@ function ItemEditor({ item, years, onChange, onDelete }: { item: CustomItem; yea
   );
 }
 
-// One uniform chip for every week item — the auto baseline note, your own
-// items, and the layer/life markers all look the same. Editable ones (the
-// baseline note and your items) are clickable and open the dialog; your items
-// are also draggable to move their timing.
-function Chip({ mk, onClick, draggable, onDragStart, onDragEnd }: { mk: Marker; onClick?: () => void; draggable?: boolean; onDragStart?: () => void; onDragEnd?: () => void }) {
+// One plain text line per week item — the auto baseline note, your own items,
+// and the layer/life markers all read as text. The line is coloured by its
+// grade; the cell box is tinted by its most severe grade. Editable lines (the
+// baseline note and your items) are clickable and open the dialog. Text wraps
+// so the whole line is always visible.
+function Line({ mk, inset, onClick }: { mk: Marker; inset?: boolean; onClick?: () => void }) {
   const c = markerColors(mk.energy);
   const interactive = !!onClick;
   return (
-    <span className={interactive ? "wd-chip wd-chip-i" : "wd-chip"}
+    <span className={interactive ? "wd-line wd-line-i" : "wd-line"}
       role={interactive ? "button" : undefined} tabIndex={interactive ? 0 : undefined}
       aria-label={interactive ? `Edit ${mk.label}` : mk.label} title={interactive ? `${mk.label} — click to edit` : mk.label}
-      draggable={draggable} onClick={onClick}
+      onClick={onClick}
       onKeyDown={interactive ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick?.(); } } : undefined}
-      onDragStart={onDragStart} onDragEnd={onDragEnd}
-      style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 9.5, fontWeight: mk.milestone ? 700 : 600, lineHeight: 1.15, padding: "2px 7px", borderRadius: 999, background: c.tint, border: `1px solid ${c.border}`, color: c.ink, maxWidth: "100%", cursor: interactive ? (draggable ? "grab" : "pointer") : "default", userSelect: "none" }}>
-      <span style={{ width: 6, height: 6, borderRadius: "50%", background: c.mark, flexShrink: 0 }} />
-      {mk.icon && <span style={{ fontSize: 9 }}>{mk.icon}</span>}
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{mk.label}</span>
+      style={{ display: "block", fontSize: 11, fontWeight: mk.milestone ? 700 : 500, lineHeight: 1.25, color: c.ink, cursor: interactive ? "pointer" : "default", overflowWrap: "anywhere", paddingRight: inset ? 15 : 0 }}>
+      {mk.icon ? `${mk.icon} ` : ""}{mk.label}
     </span>
   );
 }

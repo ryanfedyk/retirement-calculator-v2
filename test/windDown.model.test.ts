@@ -14,13 +14,15 @@ const EXIT = 2029;
 const baseline = (): WindDownState => applyPreset("baseline", EXIT);
 
 describe("buildContext — year derivation", () => {
-  it("shows the final three years through the exit year", () => {
+  it("spans the current year through the exit year", () => {
     const ctx = buildContext(EXIT, baseline(), NOW);
-    expect(ctx.years).toEqual([2027, 2028, 2029]);
+    expect(ctx.years).toEqual([2026, 2027, 2028, 2029]);
     expect(ctx.exitYear).toBe(2029);
   });
-  it("a far-off exit shows only its final stretch", () => {
-    expect(buildContext(2035, baseline(), NOW).years).toEqual([2033, 2034, 2035]);
+  it("a far-off exit still anchors at the current year", () => {
+    const years = buildContext(2035, baseline(), NOW).years;
+    expect(years[0]).toBe(NOW);
+    expect(years[years.length - 1]).toBe(2035);
   });
   it("a near exit starts at the current year", () => {
     expect(buildContext(2027, baseline(), NOW).years).toEqual([2026, 2027]);

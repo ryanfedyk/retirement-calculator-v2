@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState, useEffect, useRef } from "react";
-import { Sparkles, Loader2, RotateCcw, Copy, Check, SlidersHorizontal, X, Plus, Trash2, Info } from "lucide-react";
+import { RotateCcw, Copy, Check, SlidersHorizontal, X, Plus, Trash2, Info } from "lucide-react";
 import { useFinancialStore } from "@/store/useFinancialStore";
 import { useMacroSeasons } from "@/hooks/useMacroSeasons";
 import { useLivePrices } from "@/hooks/useLivePrices";
@@ -44,7 +44,7 @@ export default function WindDownStudio() {
   const setWindDown   = useFinancialStore((s) => s.setWindDown);
   const resetWindDown = useFinancialStore((s) => s.resetWindDown);
 
-  const { seasons, source } = useMacroSeasons();
+  const { seasons } = useMacroSeasons();
   const { livePrices } = useLivePrices();
   const { children } = useHorizonProfile();
   const isMobile = useIsMobile(820);
@@ -166,24 +166,16 @@ export default function WindDownStudio() {
 
   return (
     <div style={{ color: R.ink }}>
-      {/* ── Header (the how-to lives behind the info button) ── */}
-      <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
-        <h2 style={{ fontFamily: SERIF, fontSize: "clamp(22px, 5vw, 29px)", fontWeight: 500, letterSpacing: "-0.015em", margin: 0, lineHeight: 1.1 }}>The Wind-Down Studio</h2>
-        <InfoTip label="How the Wind-Down Studio works">
-          Map the last stretch of work week by week. Click any line to edit it, and hover a week and hit <strong>+</strong> to
-          add one. Set the timing in the dialog or the <strong>Customize</strong> panel. Each week is coloured by its most
-          demanding item. This is a planning layer; it doesn&apos;t change your financial projection.
-        </InfoTip>
-        {source === "gemini" && <Badge icon={<Sparkles size={10} />}>AI-themed</Badge>}
-        {source === "building" && <Badge icon={<Loader2 size={10} className="wd-spin" />}>Personalizing…</Badge>}
-      </div>
-
-      {/* ── KPI tiles ── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(148px, 1fr))", gap: 10, marginBottom: 14 }}>
-        <Kpi meta={ENERGY_META.protected} value={stats.counts.protected} pct={stats.pct.protected} sub="Leave, vacations & freedom" />
-        <Kpi meta={ENERGY_META.flow} value={stats.counts.flow} pct={stats.pct.flow} sub="The good hard work" />
-        <Kpi meta={ENERGY_META.friction} value={stats.counts.friction} pct={stats.pct.friction} sub="The draining work" />
-        <div style={{ ...cardStyle, padding: "12px 14px" }}>
+      {/* ── Top cards: weeks done + the energy split + plan confidence. A row of
+            cards that scrolls sideways on phones instead of stacking into a grid. ── */}
+      <div className={isMobile ? "wd-noscroll" : undefined} style={isMobile
+        ? { display: "flex", gap: 10, overflowX: "auto", scrollSnapType: "x mandatory", marginBottom: 14, paddingBottom: 2 }
+        : { display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 10, marginBottom: 14 }}>
+        <ProgressCard done={stats.finished} ahead={stats.total} mobile={isMobile} />
+        <Kpi meta={ENERGY_META.protected} value={stats.counts.protected} pct={stats.pct.protected} sub="Leave, vacations & freedom" mobile={isMobile} />
+        <Kpi meta={ENERGY_META.flow} value={stats.counts.flow} pct={stats.pct.flow} sub="The good hard work" mobile={isMobile} />
+        <Kpi meta={ENERGY_META.friction} value={stats.counts.friction} pct={stats.pct.friction} sub="The draining work" mobile={isMobile} />
+        <div style={{ ...cardStyle, padding: "12px 14px", ...topCardSize(isMobile) }}>
           <div style={labelStyle}>Plan confidence</div>
           <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 4 }}>
             <span style={{ fontFamily: SERIF, fontSize: 26, fontWeight: 500, color: R.accentInk, fontVariantNumeric: "tabular-nums" }}>{mcPct == null ? "—" : `${mcPct}%`}</span>
@@ -193,27 +185,13 @@ export default function WindDownStudio() {
         </div>
       </div>
 
-      {/* ── Progress: how many working weeks are already behind you.
-            The tiles above count only the weeks still ahead; this strip is where
-            the finished weeks are accounted for. whole = finished + weeks ahead. ── */}
-      {stats.finished > 0 && (() => {
-        const whole = stats.finished + stats.total;
-        return (
-          <div style={{ ...cardStyle, padding: "9px 13px", marginBottom: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: R.ink, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
-              {stats.finished} of {whole}
-              <span style={{ fontWeight: 500, color: R.inkSoft }}> weeks done</span>
-            </span>
-            <div style={{ flex: 1, minWidth: 120, height: 7, borderRadius: 999, background: R.ground2, overflow: "hidden" }}>
-              <div style={{ width: `${whole ? Math.round((stats.finished / whole) * 100) : 0}%`, height: "100%", borderRadius: 999, background: R.accent }} />
-            </div>
-            <span style={{ fontSize: 11.5, color: R.inkFaint, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{stats.total} to go</span>
-          </div>
-        );
-      })()}
-
       {/* ── Quick-bar: layer toggles + Customize (single row; pills scroll on mobile) ── */}
-      <div style={{ ...cardStyle, padding: "9px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "nowrap" }}>
+      <div style={{ ...cardStyle, position: "relative", padding: "9px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "nowrap" }}>
+        <InfoTip label="How the Wind-Down Studio works">
+          Map the last stretch of work week by week. Tap any line to edit it, or use <strong>+</strong> to add an item or a
+          note. Set timing in the dialog or the <strong>Customize</strong>{" "}panel. Each week is coloured by its most demanding
+          graded item. This is a planning layer; it doesn&apos;t change your financial projection.
+        </InfoTip>
         {!isMobile && <span style={{ ...labelStyle, flexShrink: 0 }}>Layers</span>}
         <div className="wd-noscroll" style={{ display: "flex", gap: 6, flexWrap: "nowrap", flex: 1, minWidth: 0, overflowX: "auto" }}>
           {LAYER_DEFS.map((l) => {
@@ -232,12 +210,14 @@ export default function WindDownStudio() {
             );
           })}
         </div>
-        <button onClick={openCreateNow} title="Add an item or note" aria-label="Add an item or note" style={{
-          flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 12px", borderRadius: 10,
-          border: `1px solid ${R.line}`, background: R.card2, color: R.ink,
-        }}>
-          <Plus size={14} />{!isMobile && "Add"}
-        </button>
+        {!isMobile && (
+          <button onClick={openCreateNow} title="Add an item or note" aria-label="Add an item or note" style={{
+            flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 12px", borderRadius: 10,
+            border: `1px solid ${R.line}`, background: R.card2, color: R.ink,
+          }}>
+            <Plus size={14} />Add
+          </button>
+        )}
         <button onClick={() => setSettingsOpen((v) => !v)} style={{
           flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 13px", borderRadius: 10,
           border: `1px solid ${R.accent}`, background: settingsOpen ? R.accent : `color-mix(in oklab, ${R.accent} 12%, ${R.card})`, color: settingsOpen ? "#fff" : R.accentInk,
@@ -427,6 +407,15 @@ export default function WindDownStudio() {
           onSave={() => saveDialog(dialog)} onDelete={() => deleteFromDialog(dialog)} onCancel={() => setDialog(null)} />
       )}
 
+      {/* On phones, Add is a floating button so it never crowds the layer pills. */}
+      {isMobile && !dialog && (
+        <button onClick={openCreateNow} aria-label="Add an item or note" title="Add an item or note" style={{
+          position: "fixed", right: 18, bottom: "calc(18px + env(safe-area-inset-bottom, 0px))", zIndex: 50,
+          width: 52, height: 52, borderRadius: 999, border: "none", background: R.accent, color: "#fff", cursor: "pointer",
+          display: "inline-flex", alignItems: "center", justifyContent: "center", boxShadow: "0 8px 22px -6px rgba(20,40,32,0.45)",
+        }}><Plus size={22} /></button>
+      )}
+
       <style>{`.wd-spin{animation:wd-spin 1s linear infinite}@keyframes wd-spin{to{transform:rotate(360deg)}}
         .wd-noscroll{scrollbar-width:none}.wd-noscroll::-webkit-scrollbar{display:none}
         .wd-add{opacity:0;transition:opacity 0.12s}.wd-cell:hover .wd-add,.wd-add:focus-visible{opacity:1}
@@ -575,13 +564,34 @@ function ItemDialog({ value, years, onChange, onSave, onDelete, onCancel }: {
   );
 }
 
-function Badge({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 999, background: `color-mix(in oklab, ${R.accent} 13%, ${R.card})`, color: R.accentInk, border: `1px solid color-mix(in oklab, ${R.accent} 28%, ${R.line})` }}>{icon}{children}</span>;
+
+/** On phones the top cards sit in a sideways-scrolling row at a fixed width. */
+const topCardSize = (mobile: boolean): React.CSSProperties => (mobile ? { flex: "0 0 152px", scrollSnapAlign: "start" } : {});
+
+function ProgressCard({ done, ahead, mobile }: { done: number; ahead: number; mobile: boolean }) {
+  const whole = done + ahead;
+  const pct = whole ? Math.round((done / whole) * 100) : 0;
+  return (
+    <div style={{ ...cardStyle, padding: "12px 14px", borderLeft: `3px solid ${R.accent}`, ...topCardSize(mobile) }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+        <span style={labelStyle}>Weeks done</span>
+        <span style={{ fontSize: 10, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: R.accentInk }}>{pct}%</span>
+      </div>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 4 }}>
+        <span style={{ fontFamily: SERIF, fontSize: 26, fontWeight: 500, color: R.accentInk, fontVariantNumeric: "tabular-nums" }}>{done}</span>
+        <span style={{ fontSize: 11, color: R.inkSoft }}>of {whole}</span>
+      </div>
+      <div style={{ height: 5, borderRadius: 999, background: R.ground2, overflow: "hidden", marginTop: 7 }}>
+        <div style={{ width: `${pct}%`, height: "100%", borderRadius: 999, background: R.accent }} />
+      </div>
+      <div style={{ fontSize: 11, color: R.inkFaint, marginTop: 5, lineHeight: 1.4 }}>{done === 0 ? "The wind-down hasn't started yet" : `${ahead} still to go`}</div>
+    </div>
+  );
 }
 
-function Kpi({ meta, value, pct, sub }: { meta: typeof ENERGY_META[EnergyState]; value: number; pct: number; sub: string }) {
+function Kpi({ meta, value, pct, sub, mobile }: { meta: typeof ENERGY_META[EnergyState]; value: number; pct: number; sub: string; mobile: boolean }) {
   return (
-    <div style={{ ...cardStyle, padding: "12px 14px", borderLeft: `3px solid ${meta.mark}` }}>
+    <div style={{ ...cardStyle, padding: "12px 14px", borderLeft: `3px solid ${meta.mark}`, ...topCardSize(mobile) }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
         <span style={labelStyle}>{meta.short}</span>
         <span style={{ fontSize: 10, fontWeight: 700, fontVariantNumeric: "tabular-nums", padding: "1px 6px", borderRadius: 999, background: meta.tint, color: meta.ink, border: `1px solid ${meta.border}` }}>{pct}%</span>

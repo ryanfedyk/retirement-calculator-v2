@@ -27,12 +27,15 @@ function defaultAMI(kind: "switch" | "manager" | "leave" | "relief", exitYear: n
   return clampToYears(raw, years);
 }
 function markerColors(energy: MarkerEnergy) {
+  if (energy === "note") return { tint: R.card, border: R.line, ink: R.ink, mark: R.inkFaint };
   if (energy === "life") return { tint: `color-mix(in oklab, ${LIFE_COLOR} 13%, ${R.card})`, border: `color-mix(in oklab, ${LIFE_COLOR} 34%, ${R.line})`, ink: LIFE_COLOR, mark: LIFE_COLOR };
   const e = ENERGY_META[energy];
   return { tint: e.tint, border: e.border, ink: e.ink, mark: e.mark };
 }
 
-type DialogState = { mode: "create" | "edit"; id?: string; label: string; energy: EnergyState; startAWI: number; endAWI: number };
+type DialogState = { mode: "create" | "edit"; id?: string; label: string; energy: EnergyState | null; startAWI: number; endAWI: number };
+/** One-tap name suggestions in the Add dialog. They only fill the name; the grade stays the user's call. */
+const ITEM_SUGGESTIONS = ["Work travel", "Solo childcare", "Offsite", "Deadline", "Launch", "Family trip", "Day off", "Conference"];
 
 export default function WindDownStudio() {
   const config        = useFinancialStore((s) => s.config);
@@ -117,9 +120,15 @@ export default function WindDownStudio() {
   const copySummary = async () => { try { await navigator.clipboard.writeText(buildSummary(ctx, st)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* blocked */ } };
 
   // ── Dialog (create / edit an item) ─────────────────────────────────────────
-  const openCreate = (y: number, m: number, wk: number, seed?: { label: string; energy: EnergyState }) => {
+  const openCreate = (y: number, m: number, wk: number, seed?: { label: string; energy: EnergyState | null }) => {
     const awi = AWI(y, m, wk);
-    setDialog({ mode: "create", label: seed?.label ?? "", energy: seed?.energy ?? "friction", startAWI: awi, endAWI: awi });
+    setDialog({ mode: "create", label: seed?.label ?? "", energy: seed ? seed.energy : null, startAWI: awi, endAWI: awi });
+  };
+  // The global Add button starts on this week (or the first week shown, if today is outside the grid).
+  const openCreateNow = () => {
+    const first = AWI(ctx.years[0], 0, 1), last = AWI(ctx.years[ctx.years.length - 1], 11, 4);
+    const awi = Math.min(Math.max(ctx.nowAWI, first), last);
+    openCreate(awiYear(awi), awiMonth(awi), awiWk(awi));
   };
   const openEdit = (it: CustomItem) => setDialog({ mode: "edit", id: it.id, label: it.label, energy: it.energy, startAWI: it.startAWI, endAWI: it.endAWI });
   const saveDialog = (d: DialogState) => {
@@ -201,6 +210,12 @@ export default function WindDownStudio() {
             );
           })}
         </div>
+        <button onClick={openCreateNow} title="Add an item or note" aria-label="Add an item or note" style={{
+          flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 12px", borderRadius: 10,
+          border: `1px solid ${R.line}`, background: R.card2, color: R.ink,
+        }}>
+          <Plus size={14} />{!isMobile && "Add"}
+        </button>
         <button onClick={() => setSettingsOpen((v) => !v)} style={{
           flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 13px", borderRadius: 10,
           border: `1px solid ${R.accent}`, background: settingsOpen ? R.accent : `color-mix(in oklab, ${R.accent} 12%, ${R.card})`, color: settingsOpen ? "#fff" : R.accentInk,
@@ -241,7 +256,7 @@ export default function WindDownStudio() {
                   <span style={labelStyle}>Your items</span>
                   <button onClick={() => openCreate(ctx.years[0], 0, 1)} style={{ ...smallBtn(R), padding: "4px 9px" }}><Plus size={13} />Add item</button>
                 </div>
-                {items.length === 0 && <Help>Add your own multi-week items — a project, a crunch, a trip — or hover any week in the grid and click +.</Help>}
+                {items.length === 0 && <Help>Add anything that lands on a week: work travel, solo childcare, a deadline, a trip. Give it an energy grade to colour the week, or leave it as a note. You can also hover any week in the grid and click +.</Help>}
                 {items.map((it) => <ItemEditor key={it.id} item={it} years={ctx.years} onChange={(p) => updateItem(it.id, p)} onDelete={() => deleteItem(it.id)} />)}
               </div>
 
@@ -425,7 +440,7 @@ function ItemEditor({ item, years, onChange, onDelete }: { item: CustomItem; yea
   const monthOpts = MONTHS.map((mo, i) => ({ value: String(i), label: mo }));
   const yearOpts = years.map((y) => ({ value: String(y), label: String(y) }));
   const wkOpts = [1, 2, 3, 4].map((w) => ({ value: String(w), label: `wk ${w}` }));
-  const energyOpts = ENERGY_ORDER.map((k) => ({ value: k, label: ENERGY_META[k].short }));
+  const energyOpts = [{ value: "", label: "No grade" }, ...ENERGY_ORDER.map((k) => ({ value: k, label: ENERGY_META[k].short }))];
   const Edge = ({ awi, set }: { awi: number; set: (awi: number) => void }) => (
     <div style={{ display: "flex", gap: 4 }}>
       <Select value={String(awiMonth(awi))} onChange={(v) => set(AWI(awiYear(awi), parseInt(v, 10), awiWk(awi)))} options={monthOpts} />
@@ -433,7 +448,7 @@ function ItemEditor({ item, years, onChange, onDelete }: { item: CustomItem; yea
       <Select value={String(awiWk(awi))} onChange={(v) => set(AWI(awiYear(awi), awiMonth(awi), parseInt(v, 10)))} options={wkOpts} />
     </div>
   );
-  const c = markerColors(item.energy);
+  const c = markerColors(item.energy ?? "note");
   return (
     <div style={{ border: `1px solid ${R.line}`, borderLeft: `3px solid ${c.mark}`, borderRadius: 10, padding: "9px 10px", display: "flex", flexDirection: "column", gap: 7 }}>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -442,7 +457,7 @@ function ItemEditor({ item, years, onChange, onDelete }: { item: CustomItem; yea
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <span style={{ fontSize: 10.5, color: R.inkFaint, width: 30 }}>Grade</span>
-        <Select value={item.energy} onChange={(v) => onChange({ energy: v as EnergyState })} options={energyOpts} />
+        <Select value={item.energy ?? ""} onChange={(v) => onChange({ energy: v ? (v as EnergyState) : null })} options={energyOpts} />
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}><span style={{ fontSize: 10.5, color: R.inkFaint, width: 30 }}>From</span><Edge awi={item.startAWI} set={(a) => onChange({ startAWI: a })} /></div>
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}><span style={{ fontSize: 10.5, color: R.inkFaint, width: 30 }}>To</span><Edge awi={item.endAWI} set={(a) => onChange({ endAWI: a })} /></div>
@@ -464,7 +479,7 @@ function Line({ mk, inset, onClick }: { mk: Marker; inset?: boolean; onClick?: (
       aria-label={interactive ? `Edit ${mk.label}` : mk.label} title={interactive ? `${mk.label} — click to edit` : mk.label}
       onClick={onClick}
       onKeyDown={interactive ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick?.(); } } : undefined}
-      style={{ display: "block", fontSize: 11, fontWeight: mk.milestone ? 700 : 500, lineHeight: 1.25, color: c.ink, cursor: interactive ? "pointer" : "default", overflowWrap: "anywhere", paddingRight: inset ? 15 : 0 }}>
+      style={{ display: "block", fontSize: 11, fontWeight: mk.milestone ? 700 : mk.energy === "note" ? 600 : 500, lineHeight: 1.25, color: c.ink, cursor: interactive ? "pointer" : "default", overflowWrap: "anywhere", paddingRight: inset ? 15 : 0 }}>
       {mk.label}
     </span>
   );
@@ -503,11 +518,25 @@ function ItemDialog({ value, years, onChange, onSave, onDelete, onCancel }: {
           <input autoFocus value={value.label} onChange={(e) => onChange({ label: e.target.value })}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onSave(); } }} placeholder="What's happening this week?"
             style={{ padding: "9px 11px", borderRadius: 9, border: `1px solid ${R.line}`, background: R.card2, color: R.ink, fontSize: 13.5, fontFamily: "inherit" }} />
+          {value.mode === "create" && (
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              {ITEM_SUGGESTIONS.map((sug) => (
+                <button key={sug} onClick={() => onChange({ label: sug })} style={{
+                  cursor: "pointer", fontSize: 11.5, fontWeight: 600, padding: "4px 9px", borderRadius: 999,
+                  border: `1px solid ${value.label === sug ? R.accent : R.line}`, background: value.label === sug ? `color-mix(in oklab, ${R.accent} 12%, ${R.card})` : R.card, color: value.label === sug ? R.accentInk : R.inkSoft,
+                }}>{sug}</button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: R.inkFaint }}>Grade</span>
+          <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: R.inkFaint }}>Energy grade <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 500 }}>(optional)</span></span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button onClick={() => onChange({ energy: null })} style={{
+              cursor: "pointer", fontSize: 12, fontWeight: 600, padding: "6px 11px", borderRadius: 999,
+              border: `1px solid ${value.energy === null ? R.ink : R.line}`, background: value.energy === null ? R.card2 : R.card, color: value.energy === null ? R.ink : R.inkSoft,
+            }}>No grade</button>
             {ENERGY_ORDER.map((k) => {
               const e = ENERGY_META[k]; const on = value.energy === k;
               return (
@@ -518,9 +547,10 @@ function ItemDialog({ value, years, onChange, onSave, onDelete, onCancel }: {
               );
             })}
           </div>
+          <Help>{value.energy === null ? "Shows on the week as a note without changing its colour." : "Colours the week; the most demanding grade on a week wins."}</Help>
         </div>
 
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <Edge awi={value.startAWI} set={(a) => onChange({ startAWI: a, endAWI: Math.max(a, value.endAWI) })} label="From" />
           <Edge awi={value.endAWI} set={(a) => onChange({ endAWI: a })} label="To" />
         </div>

@@ -383,6 +383,36 @@ describe("custom multi-week items", () => {
     expect(computeCell(ctx, st, ALL_OFF, 2027, 6, 3).markers.some((m) => m.itemId === "s")).toBe(false);
   });
 
+  it("an ungraded note shows on its weeks without changing the grade or hiding the baseline", () => {
+    const base = baseline();
+    const note: CustomItem = { id: "n", label: "Work travel", energy: null, startAWI: AWI(2027, 2, 1), endAWI: AWI(2027, 6, 1) };
+    const st: WindDownState = { ...base, items: [note] };
+    const ctx = buildContext(EXIT, st, NOW);
+    for (const [m, wk] of [[2, 1], [6, 1], [5, 1]] as const) {
+      const before = computeCell(buildContext(EXIT, base, NOW), base, ALL_OFF, 2027, m, wk);
+      const after = computeCell(ctx, st, ALL_OFF, 2027, m, wk);
+      expect(after.base).toBe(before.base); // a note never recolours the week
+      expect(after.markers.some((mk) => mk.key === "primary")).toBe(before.markers.some((mk) => mk.key === "primary"));
+    }
+    const mk = computeCell(ctx, st, ALL_OFF, 2027, 2, 1).markers.find((x) => x.itemId === "n");
+    expect(mk).toMatchObject({ label: "Work travel", energy: "note", editable: true });
+  });
+
+  it("a note alongside a graded item: the graded item still sets the colour", () => {
+    const st: WindDownState = { ...baseline(), items: [
+      { id: "n", label: "Solo childcare", energy: null, startAWI: AWI(2027, 6, 1), endAWI: AWI(2027, 6, 1) },
+      mkItem({ id: "g", energy: "friction" }),
+    ] };
+    const cell = computeCell(buildContext(EXIT, st, NOW), st, ALL_OFF, 2027, 6, 1);
+    expect(cell.base).toBe("friction");
+    expect(cell.markers.map((m) => m.itemId).filter(Boolean)).toEqual(["n", "g"]);
+  });
+
+  it("a stored item with no energy field is read as a note", () => {
+    const st = migrateWindDown({ ...baseline(), items: [{ id: "old", label: "Trip", startAWI: AWI(2027, 6, 1), endAWI: AWI(2027, 6, 1) }] })!;
+    expect(customMarkers(st, 2027, 6, 1)[0].energy).toBe("note");
+  });
+
   it("items survive a preset switch is a UI concern; model applyPreset clears them", () => {
     expect(applyPreset("baseline", EXIT).items).toEqual([]);
   });

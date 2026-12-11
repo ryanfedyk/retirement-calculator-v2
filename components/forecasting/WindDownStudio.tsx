@@ -346,12 +346,13 @@ export default function WindDownStudio() {
             const yStats = computeStats(ctx, st, layers, year);
             return (
               <div key={year} style={{ ...cardStyle, overflow: "hidden", padding: 0 }}>
-                <div style={{ padding: "11px 14px", background: R.ground2, borderBottom: `1px solid ${R.line}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ fontFamily: SERIF, fontSize: 19, fontWeight: 600 }}>{year}</span>
-                    {ys && <span style={{ fontSize: 11.5, color: ys.color, fontWeight: 600 }}>{ys.name}</span>}
+                <div style={{ padding: "11px 14px", background: R.ground2, borderBottom: `1px solid ${R.line}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: isMobile ? "nowrap" : "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                    <span style={{ fontFamily: SERIF, fontSize: 19, fontWeight: 600, flexShrink: 0 }}>{year}</span>
+                    {ys && <span style={{ fontSize: 11.5, color: ys.color, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{ys.name}</span>}
                   </div>
-                  <YearTally stats={yStats} />
+                  {/* On phones: just the coloured dot + count, so the header stays on one line. */}
+                  <YearTally stats={yStats} compact={isMobile} />
                 </div>
                 <div data-wd-scroll style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", minWidth: 1020, borderCollapse: "collapse", tableLayout: "fixed" }}>
@@ -624,10 +625,10 @@ function Kpi({ meta, value, pct, sub, mobile }: { meta: typeof ENERGY_META[Energ
 // A lightweight, inline tally for a year header: the three headline energy
 // states (Protected / Engaged Flow / Friction) as coloured count chips, so each
 // year shows its own shape at a glance — in line with the year label, no extra row.
-function YearTally({ stats }: { stats: WindDownStats }) {
+function YearTally({ stats, compact }: { stats: WindDownStats; compact?: boolean }) {
   const keys: EnergyState[] = ["protected", "flow", "friction"];
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 11, flexWrap: "wrap" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: compact ? 9 : 11, flexWrap: compact ? "nowrap" : "wrap", flexShrink: 0 }}>
       {keys.map((k) => {
         const meta = ENERGY_META[k];
         return (
@@ -635,7 +636,7 @@ function YearTally({ stats }: { stats: WindDownStats }) {
             style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontVariantNumeric: "tabular-nums" }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: meta.mark, flexShrink: 0 }} />
             <strong style={{ color: R.ink, fontWeight: 700 }}>{stats.counts[k]}</strong>
-            <span style={{ color: R.inkFaint }}>{meta.short}</span>
+            {!compact && <span style={{ color: R.inkFaint }}>{meta.short}</span>}
           </span>
         );
       })}

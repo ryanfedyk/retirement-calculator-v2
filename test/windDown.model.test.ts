@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  AMI, AWI, awiYear, awiMonth, awiWk, buildContext, applyPreset, computeWeek, computeStats, computeTheme,
+  AMI, AWI, awiYear, awiMonth, awiWk, currentAWI, buildContext, applyPreset, computeWeek, computeStats, computeTheme,
   validateRelief, buildSummary, isPristine, isLegacyShape, DEFAULT_WIND_DOWN, migrateWindDown,
   overlayMarkers, computeCell, customMarkers, mostSevere, DEFAULT_LAYERS,
   type WindDownState, type WindDownLayers, type Marker, type CustomItem,
@@ -125,6 +125,65 @@ describe("computeStats", () => {
     const s = computeStats(ctx, baseline());
     // the ~8 post-exit months of the exit year (May–Dec) are excluded
     expect(full - s.total).toBeGreaterThanOrEqual(28);
+  });
+});
+
+describe("finished / current weeks (the 'now' boundary)", () => {
+  it("currentAWI maps a date to the idealized 4-week grid", () => {
+    expect(currentAWI(new Date(2026, 11, 11))).toBe(AWI(2026, 11, 2)); // Dec 11 → wk 2
+    expect(currentAWI(new Date(2026, 0, 1))).toBe(AWI(2026, 0, 1));     // Jan 1 → wk 1
+    expect(currentAWI(new Date(2026, 5, 28))).toBe(AWI(2026, 5, 4));    // Jun 28 → wk 4
+  });
+
+  it("without a nowAWI, nothing reads as finished (back-compat)", () => {
+    const ctx = buildContext(EXIT, baseline(), NOW);
+    const s = computeStats(ctx, baseline());
+    expect(s.finished).toBe(0);
+    expect(s.remaining).toBe(s.total);
+    expect(s.counts.protected + s.counts.coast + s.counts.flow + s.counts.friction).toBe(s.total);
+  });
+
+  it("marks past working weeks finished and the current week current", () => {
+    const now = AWI(2027, 5, 2); // Jun 2027 wk2
+    const ctx = buildContext(EXIT, baseline(), NOW, now);
+    const st = baseline();
+    expect(computeCell(ctx, st, DEFAULT_LAYERS, 2027, 0, 1).finished).toBe(true);  // Jan 2027 — behind
+    expect(computeCell(ctx, st, DEFAULT_LAYERS, 2027, 0, 1).current).toBe(false);
+    expect(computeCell(ctx, st, DEFAULT_LAYERS, 2027, 5, 2).current).toBe(true);   // the now week
+    expect(computeCell(ctx, st, DEFAULT_LAYERS, 2027, 5, 2).finished).toBe(false);
+    expect(computeCell(ctx, st, DEFAULT_LAYERS, 2028, 0, 1).finished).toBe(false); // ahead
+  });
+
+  it("finished weeks stay inside the category counts; finished + remaining split the total", () => {
+    const now = AWI(2027, 5, 2);
+    const ctx = buildContext(EXIT, baseline(), NOW, now);
+    const s = computeStats(ctx, baseline());
+    expect(s.finished).toBeGreaterThan(0);
+    expect(s.finished + s.remaining).toBe(s.total);
+    expect(s.counts.protected + s.counts.coast + s.counts.flow + s.counts.friction).toBe(s.total);
+  });
+
+  it("post-exit retirement weeks are never finished or current", () => {
+    const now = AWI(2029, 11, 4); // past the April 2029 exit
+    const ctx = buildContext(EXIT, baseline(), NOW, now);
+    const cell = computeCell(ctx, baseline(), DEFAULT_LAYERS, 2029, 6, 1); // July 2029, post-exit
+    expect(cell.retired).toBe(true);
+    expect(cell.finished).toBe(false);
+    expect(cell.current).toBe(false);
+  });
+});
+
+describe("computeStats — per-year filter", () => {
+  it("tallies a single year, and the years sum to the whole window", () => {
+    const ctx = buildContext(EXIT, baseline(), NOW);
+    const whole = computeStats(ctx, baseline());
+    const perYear = ctx.years.map((y) => computeStats(ctx, baseline(), DEFAULT_LAYERS, y));
+    const sum = perYear.reduce((n, s) => n + s.total, 0);
+    expect(sum).toBe(whole.total);
+    for (const s of perYear) {
+      expect(s.counts.protected + s.counts.coast + s.counts.flow + s.counts.friction).toBe(s.total);
+      expect(s.total).toBeLessThanOrEqual(48);
+    }
   });
 });
 

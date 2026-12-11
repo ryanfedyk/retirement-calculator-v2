@@ -87,6 +87,14 @@ export const awiMonth = (w: number) => amiMonth(Math.floor(w / 4));
 export const awiWk = (w: number) => (((w % 4) + 4) % 4) + 1;
 export const formatAWI = (w: number) => `${MONTHS[awiMonth(w)]} ${awiYear(w)} · wk ${awiWk(w)}`;
 
+/** Today as an absolute week index, using the same idealized 4-weeks-per-month
+ *  grid the map draws on (days 1–7 → wk 1, 8–14 → wk 2, 15–21 → wk 3, 22+ → wk 4).
+ *  Weeks before this index have been lived through ("finished"); this exact index
+ *  is the current week. */
+export function currentAWI(d: Date = new Date()): number {
+  return AWI(d.getFullYear(), d.getMonth(), Math.min(4, Math.floor((d.getDate() - 1) / 7) + 1));
+}
+
 // Energy severity, most-severe first — a week takes the colour of its worst grading.
 export const SEVERITY: Record<EnergyState, number> = { friction: 3, flow: 2, coast: 1, protected: 0 };
 export function mostSevere(energies: EnergyState[]): EnergyState {
@@ -150,9 +158,12 @@ export interface WindDownContext {
   reliefStart: number; reliefEnd: number; reliefActive: boolean;
   managerStart: number; managerEnd: number; managerActive: boolean;
   switchAMI: number;
+  nowAWI: number;   // today as an absolute week index — the "finished vs. ahead" boundary
 }
 
-export function buildContext(exitYear: number, st: WindDownState, nowYear: number): WindDownContext {
+// `nowAWI` defaults to the first week of `nowYear` (so nothing reads as finished
+// unless the caller passes the real current week); the live UI passes currentAWI().
+export function buildContext(exitYear: number, st: WindDownState, nowYear: number, nowAWI: number = AWI(nowYear, 0, 1)): WindDownContext {
   const safeExit = Number.isFinite(exitYear) && exitYear > nowYear ? exitYear : nowYear + 3;
   // Show the FINAL stretch only — up to three years ending at the exit. A far-off
   // exit shouldn't render a decade of grids; the season roadmap band above still
@@ -184,6 +195,7 @@ export function buildContext(exitYear: number, st: WindDownState, nowYear: numbe
     reliefStart, reliefEnd, reliefActive,
     managerStart, managerEnd, managerActive,
     switchAMI: st.switchAMI,
+    nowAWI,
   };
 }
 
@@ -289,7 +301,7 @@ export function computeWeek(ctx: WindDownContext, st: WindDownState, y: number, 
 // same week. `computeWeek` gives the base + primary note; overlays add the rest.
 export type MarkerEnergy = EnergyState | "life";
 export interface Marker { key: string; label: string; icon?: string; energy: MarkerEnergy; milestone?: boolean; editable?: boolean; topic?: string; itemId?: string; }
-export interface CellModel { base: EnergyState; markers: Marker[]; retired: boolean }
+export interface CellModel { base: EnergyState; markers: Marker[]; retired: boolean; finished: boolean; current: boolean }
 
 /** Coarse topic of a note, so an overlay doesn't repeat what the primary already says. */
 function noteTopic(label: string): string | null {
@@ -361,7 +373,12 @@ export function computeCell(ctx: WindDownContext, st: WindDownState, layers: Win
   for (const ex of extra) markers.push(ex);
 
   const energies = markers.filter((mk) => mk.energy !== "life").map((mk) => mk.energy as EnergyState);
-  return { base: energies.length ? mostSevere(energies) : w.type, markers, retired: !!w.isRetired };
+  // A working week that has already been lived through is "finished"; the week
+  // that holds today is "current". Post-exit retirement weeks are neither.
+  const weekAWI = AWI(y, m, wk);
+  const finished = !w.isRetired && weekAWI < ctx.nowAWI;
+  const current = !w.isRetired && weekAWI === ctx.nowAWI;
+  return { base: energies.length ? mostSevere(energies) : w.type, markers, retired: !!w.isRetired, finished, current };
 }
 
 export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number, m: number): string {
@@ -397,20 +414,33 @@ export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number,
 }
 
 // ── Stats ─────────────────────────────────────────────────────────────────
-export interface WindDownStats { counts: Record<EnergyState, number>; total: number; pct: Record<EnergyState, number>; }
-export function computeStats(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers = DEFAULT_LAYERS): WindDownStats {
+export interface WindDownStats {
+  counts: Record<EnergyState, number>; total: number; pct: Record<EnergyState, number>;
+  finished: number; remaining: number;   // working weeks already lived through vs. still ahead
+}
+/** Stats over the working window. Pass `yearFilter` to tally a single year (the
+ *  per-year header breakdown); omit it for the whole window (the KPI tiles). The
+ *  category counts are the full plan composition — `finished` weeks are included
+ *  in them — while `finished`/`remaining` track how far through the plan you are. */
+export function computeStats(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers = DEFAULT_LAYERS, yearFilter?: number): WindDownStats {
   const counts: Record<EnergyState, number> = { protected: 0, coast: 0, flow: 0, friction: 0 };
-  let total = 0;
+  let total = 0, finished = 0;
+  const years = yearFilter != null ? [yearFilter] : ctx.years;
   // Count only working-window weeks (up to and including the exit). Post-exit
   // retirement weeks are "life after work", not protected off-ramp time, so they
   // don't inflate the Protected tally or the denominator.
-  for (const y of ctx.years) for (let m = 0; m < 12; m++) for (let wk = 1; wk <= 4; wk++) {
+  for (const y of years) for (let m = 0; m < 12; m++) for (let wk = 1; wk <= 4; wk++) {
     const cell = computeCell(ctx, st, layers, y, m, wk);
     if (cell.retired) continue;
     counts[cell.base]++; total++;
+    if (cell.finished) finished++;
   }
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
-  return { counts, total, pct: { protected: pct(counts.protected), coast: pct(counts.coast), flow: pct(counts.flow), friction: pct(counts.friction) } };
+  return {
+    counts, total,
+    pct: { protected: pct(counts.protected), coast: pct(counts.coast), flow: pct(counts.flow), friction: pct(counts.friction) },
+    finished, remaining: total - finished,
+  };
 }
 
 // ── 180-day reset validator ─────────────────────────────────────────────────

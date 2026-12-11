@@ -12,9 +12,9 @@ import type { Season } from "@/lib/seasons";
 import { R, SERIF } from "./reclaimTheme";
 import {
   ENERGY_META, ENERGY_ORDER, MONTHS, PRESETS, DEFAULT_LAYERS,
-  AMI, amiYear, amiMonth, formatAMI, AWI, awiYear, awiMonth, awiWk,
+  AMI, amiYear, amiMonth, formatAMI, AWI, awiYear, awiMonth, awiWk, currentAWI,
   buildContext, computeCell, computeTheme, computeStats, validateRelief, applyPreset, buildSummary, isPristine, isLegacyShape,
-  type EnergyState, type MarkerEnergy, type Marker, type WindDownState, type WindDownLayers, type CustomItem,
+  type EnergyState, type MarkerEnergy, type Marker, type WindDownState, type WindDownLayers, type WindDownStats, type CustomItem,
 } from "@/lib/windDown/model";
 
 const LIFE_COLOR = R.plum;
@@ -47,8 +47,9 @@ export default function WindDownStudio() {
   const isMobile = useIsMobile(820);
 
   const nowYear  = new Date().getFullYear();
+  const nowAWI   = useMemo(() => currentAWI(), []);
   const exitYear = config.career_path.exit_year;
-  const ctx    = useMemo(() => buildContext(exitYear, st, nowYear), [exitYear, st, nowYear]);
+  const ctx    = useMemo(() => buildContext(exitYear, st, nowYear, nowAWI), [exitYear, st, nowYear, nowAWI]);
   const layers: WindDownLayers = st.layers ?? DEFAULT_LAYERS;
   const items: CustomItem[] = st.items ?? [];
   const stats  = useMemo(() => computeStats(ctx, st, layers), [ctx, st, layers]);
@@ -165,6 +166,20 @@ export default function WindDownStudio() {
           <div style={{ fontSize: 11, color: R.inkFaint, marginTop: 5, lineHeight: 1.4 }}>Your live plan — unchanged by this map</div>
         </div>
       </div>
+
+      {/* ── Progress: how many working weeks are already behind you ── */}
+      {stats.finished > 0 && (
+        <div style={{ ...cardStyle, padding: "9px 13px", marginBottom: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: R.ink, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
+            {stats.finished} of {stats.total}
+            <span style={{ fontWeight: 500, color: R.inkSoft }}> weeks done</span>
+          </span>
+          <div style={{ flex: 1, minWidth: 120, height: 7, borderRadius: 999, background: R.ground2, overflow: "hidden" }}>
+            <div style={{ width: `${Math.round((stats.finished / stats.total) * 100)}%`, height: "100%", borderRadius: 999, background: R.accent }} />
+          </div>
+          <span style={{ fontSize: 11.5, color: R.inkFaint, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{stats.remaining} to go</span>
+        </div>
+      )}
 
       {/* ── Quick-bar: layer toggles + Customize (single row; pills scroll on mobile) ── */}
       <div style={{ ...cardStyle, padding: "9px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "nowrap" }}>
@@ -307,14 +322,15 @@ export default function WindDownStudio() {
         <section style={{ flex: "1 1 460px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
           {ctx.years.map((year) => {
             const ys = seasonForYear(seasons, year);
+            const yStats = computeStats(ctx, st, layers, year);
             return (
               <div key={year} style={{ ...cardStyle, overflow: "hidden", padding: 0 }}>
-                <div style={{ padding: "11px 14px", background: R.ground2, borderBottom: `1px solid ${R.line}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ padding: "11px 14px", background: R.ground2, borderBottom: `1px solid ${R.line}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <span style={{ fontFamily: SERIF, fontSize: 19, fontWeight: 600 }}>{year}</span>
                     {ys && <span style={{ fontSize: 11.5, color: ys.color, fontWeight: 600 }}>{ys.name}</span>}
                   </div>
-                  <span style={{ fontSize: 10.5, color: R.inkFaint }}>12 months · 48 weeks</span>
+                  <YearTally stats={yStats} />
                 </div>
                 <div style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", minWidth: 1020, borderCollapse: "collapse", tableLayout: "fixed" }}>
@@ -353,8 +369,12 @@ export default function WindDownStudio() {
                               <td key={m} style={{ padding: 0, background: bc.tint, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
                                 <div className="wd-cell" style={{
                                   position: "relative", minHeight: 44, padding: "5px 6px",
-                                  opacity: cell.retired ? 0.72 : 1, display: "flex", flexDirection: "column", gap: 2,
+                                  opacity: cell.retired ? 0.72 : cell.finished ? 0.5 : 1,
+                                  boxShadow: cell.current ? `inset 0 0 0 2px ${R.accent}` : undefined,
+                                  display: "flex", flexDirection: "column", gap: 2,
                                 }}>
+                                  {cell.finished && <span aria-hidden title="This week is behind you" style={{ position: "absolute", bottom: 3, right: 4, fontSize: 10, fontWeight: 800, color: R.inkFaint, lineHeight: 1, zIndex: 1 }}>✓</span>}
+                                  {cell.current && <span title="This week" style={{ position: "absolute", bottom: 3, right: 4, fontSize: 8, fontWeight: 800, letterSpacing: "0.05em", color: "#fff", background: R.accent, padding: "1px 5px", borderRadius: 999, lineHeight: 1.3, zIndex: 1 }}>NOW</span>}
                                   <button className="wd-add" title="Add an item to this week" aria-label="Add an item to this week" onClick={() => openCreate(year, m, wk)}
                                     style={{ position: "absolute", top: 2, right: 2, display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, borderRadius: 4, border: `1px solid ${R.line}`, background: R.card2, color: R.inkSoft, cursor: "pointer", padding: 0, zIndex: 1 }}><Plus size={10} /></button>
                                   {cell.markers.map((mk, i) => {
@@ -535,6 +555,28 @@ function Kpi({ meta, value, pct, sub }: { meta: typeof ENERGY_META[EnergyState];
         <span style={{ fontSize: 11, color: R.inkSoft }}>weeks</span>
       </div>
       <div style={{ fontSize: 11, color: R.inkFaint, marginTop: 5, lineHeight: 1.4 }}>{sub}</div>
+    </div>
+  );
+}
+
+// A lightweight, inline tally for a year header: the three headline energy
+// states (Protected / Engaged Flow / Friction) as coloured count chips, so each
+// year shows its own shape at a glance — in line with the year label, no extra row.
+function YearTally({ stats }: { stats: WindDownStats }) {
+  const keys: EnergyState[] = ["protected", "flow", "friction"];
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 11, flexWrap: "wrap" }}>
+      {keys.map((k) => {
+        const meta = ENERGY_META[k];
+        return (
+          <span key={k} title={`${stats.counts[k]} ${meta.label} week${stats.counts[k] === 1 ? "" : "s"} this year`}
+            style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontVariantNumeric: "tabular-nums" }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: meta.mark, flexShrink: 0 }} />
+            <strong style={{ color: R.ink, fontWeight: 700 }}>{stats.counts[k]}</strong>
+            <span style={{ color: R.inkFaint }}>{meta.short}</span>
+          </span>
+        );
+      })}
     </div>
   );
 }

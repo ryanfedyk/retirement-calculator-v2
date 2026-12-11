@@ -56,9 +56,11 @@ export interface WindDownLayers {
 export const DEFAULT_LAYERS: WindDownLayers = { life: false, promo: true, reviews: true, vests: true };
 
 /** A user-created item spanning one or more weeks, independent of the presets.
- *  This is the ONE user-facing thing on the calendar: a labelled, graded pill
- *  covering 1+ weeks. A single-week edit is just an item with startAWI == endAWI. */
-export interface CustomItem { id: string; label: string; energy: EnergyState; startAWI: number; endAWI: number; }
+ *  This is the ONE user-facing thing on the calendar: a labelled item covering
+ *  1+ weeks (a single-week item has startAWI == endAWI). Its energy grade is
+ *  optional: a `null` grade makes it a plain note (work travel, solo childcare,
+ *  a deadline) that shows on the week without changing the week's colour. */
+export interface CustomItem { id: string; label: string; energy: EnergyState | null; startAWI: number; endAWI: number; }
 
 export interface WindDownState {
   activePreset: string;      // preset key, or "custom"
@@ -299,7 +301,8 @@ export function computeWeek(ctx: WindDownContext, st: WindDownState, y: number, 
 // A week shows a base energy (its dominant feel) plus a stack of marker chips —
 // so promo season + an annual review + a manager transition can all land on the
 // same week. `computeWeek` gives the base + primary note; overlays add the rest.
-export type MarkerEnergy = EnergyState | "life";
+/** "life" = family milestone, "note" = an ungraded user item. Neither affects the week's grade. */
+export type MarkerEnergy = EnergyState | "life" | "note";
 export interface Marker { key: string; label: string; icon?: string; energy: MarkerEnergy; milestone?: boolean; editable?: boolean; topic?: string; itemId?: string; }
 export interface CellModel { base: EnergyState; markers: Marker[]; retired: boolean; finished: boolean; current: boolean }
 
@@ -343,24 +346,25 @@ export function overlayMarkers(ctx: WindDownContext, st: WindDownState, layers: 
   return out;
 }
 
-/** User-created items (any energy) that cover a given week. These are the one
- *  editable thing on the grid, so each marker carries its item id + editable. */
+/** User-created items that cover a given week. These are the one editable thing
+ *  on the grid, so each marker carries its item id + editable. Ungraded items
+ *  come through as "note" markers. */
 export function customMarkers(st: WindDownState, y: number, m: number, wk: number): Marker[] {
   const w = AWI(y, m, wk);
   return (st.items ?? [])
     .filter((it) => { const lo = Math.min(it.startAWI, it.endAWI), hi = Math.max(it.startAWI, it.endAWI); return w >= lo && w <= hi; })
-    .map((it) => ({ key: `item-${it.id}`, label: it.label || "Item", energy: it.energy, editable: true, itemId: it.id }));
+    .map((it) => ({ key: `item-${it.id}`, label: it.label || "Item", energy: it.energy ?? "note", editable: true, itemId: it.id }));
 }
 
 /** The full cell as a flat list of uniform markers. The auto baseline note is
- *  markers[0] (key "primary") ONLY when the user has placed no item on the week;
- *  a user item replaces it, so the two never show at once. Overlay (layer) and
- *  life markers always stack. The base takes the MOST SEVERE grading among the
- *  shown energy markers (life excluded). */
+ *  markers[0] (key "primary") ONLY when the user has placed no GRADED item on
+ *  the week; a graded item replaces it, so the two never show at once. Ungraded
+ *  notes, overlay (layer) and life markers always stack. The base takes the MOST
+ *  SEVERE grading among the shown energy markers (life + notes excluded). */
 export function computeCell(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers, y: number, m: number, wk: number, extra: Marker[] = []): CellModel {
   const w = computeWeek(ctx, st, y, m, wk);
   const userItems = customMarkers(st, y, m, wk);
-  const hasUser = userItems.length > 0;
+  const hasUser = userItems.some((mk) => mk.energy !== "note");
   const markers: Marker[] = [];
   const ptopic = noteTopic(w.note);
   if (!hasUser) markers.push({ key: "primary", label: w.note, energy: w.type, milestone: w.isMilestone });
@@ -372,7 +376,7 @@ export function computeCell(ctx: WindDownContext, st: WindDownState, layers: Win
   for (const c of userItems) markers.push(c);
   for (const ex of extra) markers.push(ex);
 
-  const energies = markers.filter((mk) => mk.energy !== "life").map((mk) => mk.energy as EnergyState);
+  const energies = markers.filter((mk) => mk.energy !== "life" && mk.energy !== "note").map((mk) => mk.energy as EnergyState);
   // A working week that has already been lived through is "finished"; the week
   // that holds today is "current". Post-exit retirement weeks are neither.
   const weekAWI = AWI(y, m, wk);
@@ -498,7 +502,7 @@ export function buildSummary(ctx: WindDownContext, st: WindDownState): string {
     `Protected ${stats.pct.protected}% · Engaged flow ${stats.pct.flow}% · Friction ${stats.pct.friction}% · Coast ${stats.pct.coast}%`,
     "",
   ];
-  if (st.items?.length) lines.splice(3, 0, `Custom items: ${st.items.map((it) => `${it.label} (${formatAWI(it.startAWI)} → ${formatAWI(it.endAWI)}, ${it.energy})`).join("; ")}`);
+  if (st.items?.length) lines.splice(3, 0, `Custom items: ${st.items.map((it) => `${it.label} (${formatAWI(it.startAWI)} → ${formatAWI(it.endAWI)}, ${it.energy ?? "note"})`).join("; ")}`);
   for (const y of ctx.years) {
     lines.push(`=== ${y} ===`);
     for (let m = 0; m < 12; m++) {

@@ -12,8 +12,8 @@ import type { Season } from "@/lib/seasons";
 import { R, SERIF } from "./reclaimTheme";
 import {
   ENERGY_META, ENERGY_ORDER, MONTHS, PRESETS, DEFAULT_LAYERS,
-  AMI, amiYear, amiMonth, formatAMI, AWI, awiYear, awiMonth, awiWk, currentAWI,
-  buildContext, computeCell, computeStats, validateRelief, applyPreset, buildSummary, isPristine, isLegacyShape,
+  AMI, amiYear, amiMonth, formatAMI, AWI, awiYear, awiMonth, awiWk, awiDay, awiOfDate, weeksInMonth, currentAWI,
+  buildContext, computeCell, computeStats, validateRelief, applyPreset, buildSummary, isPristine, isLegacyShape, hasLegacyWeeks, migrateWindDown,
   type EnergyState, type MarkerEnergy, type Marker, type WindDownState, type WindDownLayers, type WindDownStats, type CustomItem,
 } from "@/lib/windDown/model";
 
@@ -64,14 +64,15 @@ export default function WindDownStudio() {
     const kids = children ?? [];
     if (!kids.length) return map;
     const ret = new Date(ctx.exitYear, 11, 31);
-    const put = (y: number, m: number, mk: Marker) => { const k = `${y}-${m}-2`; (map[k] ??= []).push(mk); };
+    // Each marker lands on the real week that holds its date.
+    const put = (d: Date, mk: Marker) => { const w = awiOfDate(d); const k = `${awiYear(w)}-${awiMonth(w)}-${awiWk(w)}`; (map[k] ??= []).push(mk); };
     for (const ev of getLifeEvents(ret, kids)) {
       if (ev.year < ctx.years[0] || ev.year > ctx.exitYear) continue;
-      put(ev.year, ev.month, { key: `life-${ev.childName}-${ev.shortLabel}-${ev.year}`, label: `${ev.childName}: ${ev.shortLabel}`, icon: ev.icon, energy: "life" });
+      put(new Date(ev.year, ev.month, 1), { key: `life-${ev.childName}-${ev.shortLabel}-${ev.year}`, label: `${ev.childName}: ${ev.shortLabel}`, icon: ev.icon, energy: "life" });
     }
     for (const child of kids) {
-      const b = new Date(child.birthDate); const by = b.getUTCFullYear(); const bm = b.getUTCMonth();
-      for (const y of ctx.years) { const age = y - by; if (age > 0) put(y, bm, { key: `bday-${child.name}-${y}`, label: `${child.name} turns ${age}`, icon: "🎂", energy: "life" }); }
+      const b = new Date(child.birthDate); const by = b.getUTCFullYear(); const bm = b.getUTCMonth(); const bd = b.getUTCDate();
+      for (const y of ctx.years) { const age = y - by; if (age > 0) put(new Date(y, bm, bd), { key: `bday-${child.name}-${y}`, label: `${child.name} turns ${age}`, icon: "🎂", energy: "life" }); }
     }
     return map;
   }, [children, ctx.years, ctx.exitYear]);
@@ -103,6 +104,8 @@ export default function WindDownStudio() {
     if (seeded.current) return;
     seeded.current = true;
     if (isPristine(st) || isLegacyShape(st as WindDownState & Record<string, unknown>)) setWindDown(applyPreset("baseline", exitYear));
+    // Items saved before real calendar weeks move onto the matching real week once.
+    else if (hasLegacyWeeks(st)) { const m = migrateWindDown(st); if (m) setWindDown(m); }
   }, [st, exitYear, setWindDown]);
 
   // On load, if "today" sits off-screen in a horizontally-scrolled year grid
@@ -143,7 +146,8 @@ export default function WindDownStudio() {
   };
   // The global Add button starts on this week (or the first week shown, if today is outside the grid).
   const openCreateNow = () => {
-    const first = AWI(ctx.years[0], 0, 1), last = AWI(ctx.years[ctx.years.length - 1], 11, 4);
+    const lastY = ctx.years[ctx.years.length - 1];
+    const first = AWI(ctx.years[0], 0, 1), last = AWI(lastY, 11, weeksInMonth(lastY, 11));
     const awi = Math.min(Math.max(ctx.nowAWI, first), last);
     openCreate(awiYear(awi), awiMonth(awi), awiWk(awi));
   };
@@ -359,21 +363,25 @@ export default function WindDownStudio() {
                       </tr>
                     </thead>
                     <tbody>
-                      {[1, 2, 3, 4].map((wk) => (
-                        <tr key={wk} style={{ borderBottom: wk < 4 ? `1px solid ${R.lineSoft}` : "none" }}>
+                      {[1, 2, 3, 4, 5].map((wk) => (
+                        <tr key={wk} style={{ borderBottom: wk < 5 ? `1px solid ${R.lineSoft}` : "none" }}>
                           <td style={tdLabel(R)}>Wk {wk}</td>
                           {MONTHS.map((_, m) => {
+                            // Real calendar weeks: a month has 4 or 5 (one per Monday),
+                            // so the 5th row is blank in 4-week months.
+                            if (wk > weeksInMonth(year, m)) return <td key={m} aria-hidden style={{ padding: 0, background: R.ground, borderRight: `1px solid ${R.lineSoft}` }} />;
                             const extra = layers.life ? (lifeByCell[`${year}-${m}-${wk}`] ?? []) : [];
                             const cell = computeCell(ctx, st, layers, year, m, wk, extra);
                             const bc = markerColors(cell.base);
                             return (
                               <td key={m} ref={cell.current ? nowCellRef : undefined} style={{ padding: 0, background: bc.tint, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
                                 <div className="wd-cell" style={{
-                                  position: "relative", minHeight: 44, padding: "5px 6px",
+                                  position: "relative", minHeight: 48, padding: "5px 6px 14px",
                                   opacity: cell.retired ? 0.72 : cell.finished ? 0.5 : 1,
                                   boxShadow: cell.current ? `inset 0 0 0 2px ${R.accent}` : undefined,
                                   display: "flex", flexDirection: "column", gap: 2,
                                 }}>
+                                  <span aria-hidden title={`Week of ${MONTHS[m]} ${awiDay(AWI(year, m, wk))}`} style={{ position: "absolute", bottom: 3, left: 5, fontSize: 9, fontWeight: 600, color: R.inkFaint, lineHeight: 1, fontVariantNumeric: "tabular-nums", opacity: 0.85 }}>{awiDay(AWI(year, m, wk))}</span>
                                   {cell.finished && <span aria-hidden title="This week is behind you" style={{ position: "absolute", bottom: 3, right: 4, fontSize: 10, fontWeight: 800, color: R.inkFaint, lineHeight: 1, zIndex: 1 }}>✓</span>}
                                   {cell.current && <span title="This week" style={{ position: "absolute", bottom: 3, right: 4, fontSize: 8, fontWeight: 800, letterSpacing: "0.05em", color: "#fff", background: R.accent, padding: "1px 5px", borderRadius: 999, lineHeight: 1.3, zIndex: 1 }}>NOW</span>}
                                   <button className="wd-add" title="Add an item to this week" aria-label="Add an item to this week" onClick={() => openCreate(year, m, wk)}
@@ -431,16 +439,24 @@ export default function WindDownStudio() {
 const cardStyle: React.CSSProperties = { background: R.card, border: `1px solid ${R.line}`, borderRadius: 16 };
 const labelStyle: React.CSSProperties = { fontSize: 10.5, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: R.inkFaint };
 
+/** A week by month + week number, clamped to the weeks that month actually has. */
+const weekAt = (y: number, m: number, wk: number) => AWI(y, m, Math.min(wk, weeksInMonth(y, m)));
+/** The real weeks of the month an index sits in, labelled by their Monday ("Dec 7"). */
+const weekOpts = (awi: number) => {
+  const y = awiYear(awi), m = awiMonth(awi);
+  return Array.from({ length: weeksInMonth(y, m) }, (_, i) => ({ value: String(i + 1), label: `${MONTHS[m]} ${awiDay(AWI(y, m, i + 1))}` }));
+};
+
 function ItemEditor({ item, years, onChange, onDelete }: { item: CustomItem; years: number[]; onChange: (p: Partial<CustomItem>) => void; onDelete: () => void }) {
   const monthOpts = MONTHS.map((mo, i) => ({ value: String(i), label: mo }));
   const yearOpts = years.map((y) => ({ value: String(y), label: String(y) }));
-  const wkOpts = [1, 2, 3, 4].map((w) => ({ value: String(w), label: `wk ${w}` }));
+
   const energyOpts = [{ value: "", label: "No grade" }, ...ENERGY_ORDER.map((k) => ({ value: k, label: ENERGY_META[k].short }))];
   const Edge = ({ awi, set }: { awi: number; set: (awi: number) => void }) => (
     <div style={{ display: "flex", gap: 4 }}>
-      <Select value={String(awiMonth(awi))} onChange={(v) => set(AWI(awiYear(awi), parseInt(v, 10), awiWk(awi)))} options={monthOpts} />
-      <Select value={String(awiYear(awi))} onChange={(v) => set(AWI(parseInt(v, 10), awiMonth(awi), awiWk(awi)))} options={yearOpts} />
-      <Select value={String(awiWk(awi))} onChange={(v) => set(AWI(awiYear(awi), awiMonth(awi), parseInt(v, 10)))} options={wkOpts} />
+      <Select value={String(awiMonth(awi))} onChange={(v) => set(weekAt(awiYear(awi), parseInt(v, 10), awiWk(awi)))} options={monthOpts} />
+      <Select value={String(awiYear(awi))} onChange={(v) => set(weekAt(parseInt(v, 10), awiMonth(awi), awiWk(awi)))} options={yearOpts} />
+      <Select value={String(awiWk(awi))} onChange={(v) => set(AWI(awiYear(awi), awiMonth(awi), parseInt(v, 10)))} options={weekOpts(awi)} />
     </div>
   );
   const c = markerColors(item.energy ?? "note");
@@ -487,14 +503,14 @@ function ItemDialog({ value, years, onChange, onSave, onDelete, onCancel }: {
 }) {
   const monthOpts = MONTHS.map((mo, i) => ({ value: String(i), label: mo }));
   const yearOpts = years.map((y) => ({ value: String(y), label: String(y) }));
-  const wkOpts = [1, 2, 3, 4].map((w) => ({ value: String(w), label: `Week ${w}` }));
+
   const Edge = ({ awi, set, label }: { awi: number; set: (awi: number) => void; label: string }) => (
     <div style={{ display: "flex", flexDirection: "column", gap: 5, flex: 1, minWidth: 0 }}>
       <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: R.inkFaint }}>{label}</span>
       <div style={{ display: "flex", gap: 5 }}>
-        <Select value={String(awiMonth(awi))} onChange={(v) => set(AWI(awiYear(awi), parseInt(v, 10), awiWk(awi)))} options={monthOpts} />
-        <Select value={String(awiYear(awi))} onChange={(v) => set(AWI(parseInt(v, 10), awiMonth(awi), awiWk(awi)))} options={yearOpts} />
-        <Select value={String(awiWk(awi))} onChange={(v) => set(AWI(awiYear(awi), awiMonth(awi), parseInt(v, 10)))} options={wkOpts} />
+        <Select value={String(awiMonth(awi))} onChange={(v) => set(weekAt(awiYear(awi), parseInt(v, 10), awiWk(awi)))} options={monthOpts} />
+        <Select value={String(awiYear(awi))} onChange={(v) => set(weekAt(parseInt(v, 10), awiMonth(awi), awiWk(awi)))} options={yearOpts} />
+        <Select value={String(awiWk(awi))} onChange={(v) => set(AWI(awiYear(awi), awiMonth(awi), parseInt(v, 10)))} options={weekOpts(awi)} />
       </div>
     </div>
   );

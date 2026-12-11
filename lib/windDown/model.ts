@@ -82,19 +82,52 @@ export const amiYear = (a: number) => Math.floor(a / 12);
 export const amiMonth = (a: number) => ((a % 12) + 12) % 12;
 export const formatAMI = (a: number) => (a < 0 ? "Off" : `${MONTHS[amiMonth(a)]} ${amiYear(a)}`);
 
-// Absolute week index: 4 weeks per month, so multi-week items span a simple range.
-export const AWI = (year: number, monthIdx: number, wk: number) => AMI(year, monthIdx) * 4 + (wk - 1);
-export const awiYear = (w: number) => amiYear(Math.floor(w / 4));
-export const awiMonth = (w: number) => amiMonth(Math.floor(w / 4));
-export const awiWk = (w: number) => (((w % 4) + 4) % 4) + 1;
-export const formatAWI = (w: number) => `${MONTHS[awiMonth(w)]} ${awiYear(w)} · wk ${awiWk(w)}`;
+// ── Real calendar weeks ─────────────────────────────────────────────────────
+// A week runs Monday–Sunday and belongs to the month its Monday falls in, so a
+// month has 4 or 5 weeks and a year 52 or 53. A week is addressed either by
+// (year, month, wk) — wk = which Monday of the month, 1–5 — or by its absolute
+// week index (AWI): whole weeks since Monday 1970-01-05. All date maths is in
+// UTC day numbers, so it is timezone- and DST-free.
+const DAY_MS = 86_400_000;
+const EPOCH_MONDAY = 4; // 1970-01-05, the first Monday after the Unix epoch, as a day number
+const dayNum = (y: number, m: number, d: number) => Math.floor(Date.UTC(y, m, d) / DAY_MS);
+const firstMondayDay = (y: number, m: number) => {
+  const dn = dayNum(y, m, 1);
+  return dn + ((7 - (((dn - EPOCH_MONDAY) % 7) + 7) % 7) % 7);
+};
+const mondayUTC = (w: number) => new Date((w * 7 + EPOCH_MONDAY) * DAY_MS);
 
-/** Today as an absolute week index, using the same idealized 4-weeks-per-month
- *  grid the map draws on (days 1–7 → wk 1, 8–14 → wk 2, 15–21 → wk 3, 22+ → wk 4).
- *  Weeks before this index have been lived through ("finished"); this exact index
- *  is the current week. */
+/** Absolute index of the wk-th week (Monday) of a month. */
+export const AWI = (year: number, monthIdx: number, wk: number) => (firstMondayDay(year, monthIdx) - EPOCH_MONDAY) / 7 + (wk - 1);
+export const awiYear = (w: number) => mondayUTC(w).getUTCFullYear();
+export const awiMonth = (w: number) => mondayUTC(w).getUTCMonth();
+export const awiWk = (w: number) => Math.floor((mondayUTC(w).getUTCDate() - 1) / 7) + 1;
+/** Day of the month the week starts on (its Monday). */
+export const awiDay = (w: number) => mondayUTC(w).getUTCDate();
+/** How many weeks (Mondays) a month has: 4 or 5. */
+export const weeksInMonth = (year: number, monthIdx: number) =>
+  AWI(monthIdx === 11 ? year + 1 : year, (monthIdx + 1) % 12, 1) - AWI(year, monthIdx, 1);
+/** The local Date a week starts on (its Monday). */
+export const weekStartDate = (w: number) => new Date(awiYear(w), awiMonth(w), awiDay(w));
+/** The week a date falls in (the Monday on or before it). Uses the date's local calendar day. */
+export const awiOfDate = (d: Date) => Math.floor((dayNum(d.getFullYear(), d.getMonth(), d.getDate()) - EPOCH_MONDAY) / 7);
+export const formatAWI = (w: number) => `week of ${MONTHS[awiMonth(w)]} ${awiDay(w)}, ${awiYear(w)}`;
+
+/** Today's week. Weeks before it have been lived through ("finished"). */
 export function currentAWI(d: Date = new Date()): number {
-  return AWI(d.getFullYear(), d.getMonth(), Math.min(4, Math.floor((d.getDate() - 1) / 7) + 1));
+  return awiOfDate(d);
+}
+
+/** Week indexes saved before real calendar weeks were year*48 + month*4 + (wk-1)
+ *  (four idealised weeks a month), which are always above this; real indexes
+ *  stay far below it for centuries. */
+const LEGACY_AWI_MIN = 20_000;
+/** Map an old 4-weeks-a-month index onto the same month and week number in the
+ *  real calendar (wk 4 stays wk 4; it was "the last week" and still is in 4-week months). */
+export function fromLegacyAWI(w: number): number {
+  if (!(w >= LEGACY_AWI_MIN)) return w;
+  const y = Math.floor(w / 48), m = Math.floor(w / 4) % 12, wk = (w % 4) + 1;
+  return AWI(y, m, Math.min(wk, weeksInMonth(y, m)));
 }
 
 // Energy severity, most-severe first — a week takes the colour of its worst grading.
@@ -120,6 +153,11 @@ export function isLegacyShape(st: Partial<WindDownState> & Record<string, unknow
   return "primaryLeave" in st || "exitTarget" in st || "reliefLeave" in st || typeof st.leaveStartAMI !== "number";
 }
 
+/** True when any saved item still uses the old 4-weeks-a-month week numbers. */
+export function hasLegacyWeeks(st: WindDownState): boolean {
+  return (st.items ?? []).some((it) => it.startAWI >= LEGACY_AWI_MIN || it.endAWI >= LEGACY_AWI_MIN);
+}
+
 /** True when the studio is untouched (safe to seed the baseline scenario onto). */
 export function isPristine(st: WindDownState): boolean {
   return st.switchAMI < 0 && st.managerAMI < 0 && st.leaveStartAMI < 0 && st.reliefStartAMI < 0
@@ -134,14 +172,16 @@ export function isPristine(st: WindDownState): boolean {
 export function migrateWindDown(raw: unknown): WindDownState | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Partial<WindDownState> & { overrides?: Record<string, { type: EnergyState; note: string }> };
-  const items: CustomItem[] = Array.isArray(r.items) ? [...r.items] : [];
+  const items: CustomItem[] = Array.isArray(r.items)
+    ? r.items.map((it) => ({ ...it, startAWI: fromLegacyAWI(it.startAWI), endAWI: fromLegacyAWI(it.endAWI) }))
+    : [];
   const legacy = r.overrides;
   if (legacy && typeof legacy === "object") {
     for (const [key, ov] of Object.entries(legacy)) {
       if (!ov || typeof ov !== "object") continue;
       const [y, m, wk] = key.split("-").map(Number);
       if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(wk)) continue;
-      const awi = AWI(y, m, wk);
+      const awi = AWI(y, m, Math.min(wk, weeksInMonth(y, m)));
       const note = (ov.note ?? "").trim();
       if (!note || note === "—") continue; // empty placeholder — nothing to carry over
       items.push({ id: `mig-${key}`, label: note, energy: ov.type ?? "coast", startAWI: awi, endAWI: awi });
@@ -218,25 +258,26 @@ const icActive = (ctx: WindDownContext, a: number) => ctx.switchAMI >= 0 && a >=
 export function computeWeek(ctx: WindDownContext, st: WindDownState, y: number, m: number, wk: number): WeekModel {
   const E = ctx.exitYear;
   const a = AMI(y, m);
+  const last = weeksInMonth(y, m); // the month's final week (4 or 5)
   // Once the manager→IC role change has happened, the promo/perf treadmill drops
   // away: an IC is off the promo cycle and the annual-review calibration.
   const ic = icActive(ctx, a);
 
   // 1. Exit + after → Protected.
-  if (a > ctx.exitAMI || (a === ctx.exitAMI && wk === 4)) {
+  if (a > ctx.exitAMI || (a === ctx.exitAMI && wk === last)) {
     if (ctx.ltd) {
-      if (a === ctx.exitAMI && wk === 4) return { type: "protected", note: "LTD taper begins (65%)", isMilestone: true };
+      if (a === ctx.exitAMI && wk === last) return { type: "protected", note: "LTD taper begins (65%)", isMilestone: true };
       return { type: "protected", note: "Long-term disability taper", isRetired: true };
     }
-    if (a === ctx.exitAMI && wk === 4) return { type: "protected", note: "Exit — financial independence", isMilestone: true };
+    if (a === ctx.exitAMI && wk === last) return { type: "protected", note: "Exit — financial independence", isMilestone: true };
     return { type: "protected", note: "Life after work", isRetired: true };
   }
 
   // 2. Fixed vacations + holiday closure → Protected.
   if (m === 1 && wk === 3) return { type: "protected", note: "Winter break" };
-  if (m === 3 && wk === 4) return { type: "protected", note: "Spring break" };
+  if (m === 3 && wk === last) return { type: "protected", note: "Spring break" };
   if (m === 5 && wk <= 3) return { type: "protected", note: "Summer break" };
-  if (m === 11 && wk === 4) return { type: "protected", note: "Holiday closure" };
+  if (m === 11 && wk === last) return { type: "protected", note: "Holiday closure" };
 
   // 3. Winter relief leave → Protected.
   if (ctx.reliefActive && a >= ctx.reliefStart && a <= ctx.reliefEnd) {
@@ -293,7 +334,7 @@ export function computeWeek(ctx: WindDownContext, st: WindDownState, y: number, 
     if (m === 8 && (wk === 2 || wk === 3) && !ic) return { type: "friction", note: "Perf / promo cycle" };
   }
 
-  if (a === ctx.exitAMI && wk < 4) return { type: "coast", note: "Wrap-up & clean exit" };
+  if (a === ctx.exitAMI && wk < last) return { type: "coast", note: "Wrap-up & clean exit" };
   return { type: "coast", note: icActive(ctx, a) ? "Steady IC coast" : "Steady-state coast" };
 }
 
@@ -322,7 +363,8 @@ export function overlayMarkers(ctx: WindDownContext, st: WindDownState, layers: 
   const out: Marker[] = [];
   const a = AMI(y, m);
   const onLeave = (ctx.primaryActive && a >= ctx.stdStart && a <= ctx.stdEnd) || (ctx.reliefActive && a >= ctx.reliefStart && a <= ctx.reliefEnd);
-  const onVacation = (m === 1 && wk === 3) || (m === 3 && wk === 4) || (m === 5 && wk <= 3) || (m === 11 && wk === 4);
+  const last = weeksInMonth(y, m);
+  const onVacation = (m === 1 && wk === 3) || (m === 3 && wk === last) || (m === 5 && wk <= 3) || (m === 11 && wk === last);
   if (a >= ctx.exitAMI || onLeave || onVacation) return out;
 
   const ic = ctx.switchAMI >= 0 && a >= ctx.switchAMI;
@@ -352,7 +394,10 @@ export function overlayMarkers(ctx: WindDownContext, st: WindDownState, layers: 
 export function customMarkers(st: WindDownState, y: number, m: number, wk: number): Marker[] {
   const w = AWI(y, m, wk);
   return (st.items ?? [])
-    .filter((it) => { const lo = Math.min(it.startAWI, it.endAWI), hi = Math.max(it.startAWI, it.endAWI); return w >= lo && w <= hi; })
+    .filter((it) => {
+      const s0 = fromLegacyAWI(it.startAWI), e0 = fromLegacyAWI(it.endAWI); // tolerate not-yet-migrated items
+      return w >= Math.min(s0, e0) && w <= Math.max(s0, e0);
+    })
     .map((it) => ({ key: `item-${it.id}`, label: it.label || "Item", energy: it.energy ?? "note", editable: true, itemId: it.id }));
 }
 
@@ -432,7 +477,7 @@ export function computeStats(ctx: WindDownContext, st: WindDownState, layers: Wi
   const counts: Record<EnergyState, number> = { protected: 0, coast: 0, flow: 0, friction: 0 };
   let total = 0, finished = 0;
   const years = yearFilter != null ? [yearFilter] : ctx.years;
-  for (const y of years) for (let m = 0; m < 12; m++) for (let wk = 1; wk <= 4; wk++) {
+  for (const y of years) for (let m = 0; m < 12; m++) for (let wk = 1; wk <= weeksInMonth(y, m); wk++) {
     const cell = computeCell(ctx, st, layers, y, m, wk);
     if (cell.retired) continue;       // post-exit "life after work" — not plan weeks
     if (cell.finished) { finished++; continue; } // already behind you — not forward-looking
@@ -505,7 +550,8 @@ export function buildSummary(ctx: WindDownContext, st: WindDownState): string {
   for (const y of ctx.years) {
     lines.push(`=== ${y} ===`);
     for (let m = 0; m < 12; m++) {
-      const wk = [1, 2, 3, 4].map((w) => { const d = computeWeek(ctx, st, y, m, w); return `W${w}: ${d.note} [${d.type}]`; }).join(" | ");
+      const wk = Array.from({ length: weeksInMonth(y, m) }, (_, i) => i + 1)
+        .map((w) => { const d = computeWeek(ctx, st, y, m, w); return `${MONTHS[m]} ${awiDay(AWI(y, m, w))}: ${d.note} [${d.type}]`; }).join(" | ");
       lines.push(`${MONTHS[m]} (${computeTheme(ctx, st, y, m)}): ${wk}`);
     }
     lines.push("");

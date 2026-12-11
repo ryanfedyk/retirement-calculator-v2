@@ -25,6 +25,19 @@ export const TOOLS: Tool[] = [
   { id: "design",  label: "Retirement", title: "Design Your Retirement", blurb: "Compose the days, gather the year, and design your retirement life on the far side of work.", icon: Sparkles, accent: R.accent },
 ];
 
+/** Optional "how this works" text, shown behind an (i) button in the tool's header. */
+export function toolInfo(id: ToolId): React.ReactNode | null {
+  if (id === "seasons") return (
+    <>
+      Map the last stretch of work week by week. Tap any line to edit it, or use <strong>+</strong> to add an item or a
+      note. Set timing in the dialog or the <strong>Customize</strong>{" "}panel. Each week is coloured by its most demanding
+      graded item, and weeks already behind you are crossed out. This is a planning layer; it doesn&apos;t change your
+      financial projection.
+    </>
+  );
+  return null;
+}
+
 /** The design tool manages its own height/scroll (pinned footers); the others
  *  are simple scrolling columns. */
 export const toolIsFill = (id: ToolId) => id === "design";
@@ -98,6 +111,7 @@ export default function ForecastingHub({ onLaunch }: { onLaunch?: (id: ToolId) =
       {!onLaunch && launched && (
         <ToolStage
           title={TOOLS.find((t) => t.id === launched)!.title}
+          info={toolInfo(launched)}
           onClose={() => setLaunched(null)}
           fill={toolIsFill(launched)}
         >

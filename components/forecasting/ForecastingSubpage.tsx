@@ -1,7 +1,8 @@
 "use client";
 import { ArrowLeft } from "lucide-react";
 import { R, SERIF } from "./reclaimTheme";
-import { TOOLS, toolIsFill, toolIsWide, ForecastingToolBody, type ToolId } from "./ForecastingHub";
+import { TOOLS, toolIsFill, toolIsWide, toolInfo, ForecastingToolBody, type ToolId } from "./ForecastingHub";
+import { InfoTip } from "./InfoTip";
 
 /**
  * A launched forecasting tool as a header-preserving SUBPAGE (desktop). Unlike
@@ -15,12 +16,13 @@ export default function ForecastingSubpage({ id, onBack }: { id: ToolId; onBack:
   const fill = toolIsFill(id);
   const wide = toolIsWide(id);
   const colMax = wide ? "none" : 1040;
+  const info = toolInfo(id);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0, background: R.ground }}>
       {/* Back + title bar */}
       <div style={{ flexShrink: 0, padding: "16px 32px 12px", borderBottom: `1px solid ${R.lineSoft}` }}>
-        <div style={{ maxWidth: colMax, margin: "0 auto", display: "flex", alignItems: "center", gap: 14 }}>
+        <div style={{ maxWidth: colMax, margin: "0 auto", display: "flex", alignItems: "center", gap: 14, position: "relative" }}>
           <button onClick={onBack} style={{
             display: "inline-flex", alignItems: "center", gap: 7, padding: "8px 14px", borderRadius: 12,
             border: `1px solid ${R.line}`, background: R.card, color: R.inkSoft, fontSize: 13, fontWeight: 600, cursor: "pointer", flexShrink: 0,
@@ -30,6 +32,7 @@ export default function ForecastingSubpage({ id, onBack }: { id: ToolId; onBack:
           <div style={{ minWidth: 0, display: "flex", alignItems: "baseline", gap: 10 }}>
             <span style={{ fontFamily: SERIF, fontSize: 22, fontWeight: 500, color: R.ink, letterSpacing: "-0.01em", lineHeight: 1.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{meta.title}</span>
           </div>
+          {info && <InfoTip label={`How ${meta.title} works`}>{info}</InfoTip>}
         </div>
       </div>
 

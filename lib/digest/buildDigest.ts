@@ -16,7 +16,8 @@ import {
 } from "@/engine/calculator";
 import { runMonteCarlo, type MonteCarloBand } from "@/engine/montecarlo";
 import { buildSeasons, currentSeasonIndex, type Season } from "@/lib/seasons";
-import { detectMilestones, orderMilestones, type Milestone, type MilestoneKind } from "@/lib/digest/milestones";
+import { detectMilestones, orderMilestones, windDownMilestones, type Milestone, type MilestoneKind } from "@/lib/digest/milestones";
+import { buildWindDownBrief, windDownMetrics, pickMetrics, type WindDownBrief, type DigestMetric, type BriefChild } from "@/lib/windDown/brief";
 
 export interface QuoteLike { price: number; previousClose: number | null; changePct: number | null }
 
@@ -115,6 +116,10 @@ export interface Digest {
   keepInMind: string[];
   holdingsNotes: string[];
   seasonalNote: string;
+  /** Personal facts from the Wind-Down Studio plan (null if the user hasn't one). */
+  windDown: WindDownBrief | null;
+  /** Today's rotating "By the numbers" tiles (a different set most mornings). */
+  headlineMetrics: DigestMetric[];
 }
 
 export interface BuildDigestInput {
@@ -136,6 +141,11 @@ export interface BuildDigestInput {
   /** Monte Carlo paths for the odds number. Fixed seed, so the day-over-day delta
    *  reflects real plan/price moves, not sampling noise. Default 400. */
   monteCarloRuns?: number;
+  /** The user's saved Wind-Down Studio state (raw, as stored) — feeds the personal
+   *  "this week / coming up" facts, wind-down milestones and rotating metrics. */
+  windDown?: unknown;
+  /** Kids' names + birthdays (from the profile), for family milestones. */
+  children?: BriefChild[] | null;
 }
 
 const MOVER_THRESHOLD = 0.01;     // |1%| counts as a notable daily move
@@ -354,14 +364,22 @@ export function buildDigest(input: BuildDigestInput): Digest {
 
   // ── Milestones — the human-and-financial moments worth marking ──────────────
   const fiYear = fiDate ? Number(fiDate.split(" ")[1]) || null : null;
-  const detected = detectMilestones({
-    now, config, seasons, currentIndex: idx,
-    investable: nw.investable,
-    concentration: alloc.concentration,
-    concentratedSymbol: concSym,
-    equityOn: config.use_equity_comp === true,
-    fiYear,
-  });
+  // The Wind-Down Studio plan, if the user has one: this week, what's coming, lasts.
+  let windDown: WindDownBrief | null = null;
+  try {
+    windDown = input.windDown ? buildWindDownBrief({ raw: input.windDown, exitYear: config.career_path.exit_year, now, children: input.children }) : null;
+  } catch { windDown = null; /* a malformed saved plan must never block the brief */ }
+  const detected = [
+    ...detectMilestones({
+      now, config, seasons, currentIndex: idx,
+      investable: nw.investable,
+      concentration: alloc.concentration,
+      concentratedSymbol: concSym,
+      equityOn: config.use_equity_comp === true,
+      fiYear,
+    }),
+    ...(windDown ? windDownMilestones(windDown) : []),
+  ];
   // Rotate the featured milestone by day so the brief doesn't headline the same
   // "Nth-to-last autumn" every single morning for a whole season.
   const milestones = orderMilestones(detected, dayOfYear);
@@ -394,6 +412,12 @@ export function buildDigest(input: BuildDigestInput): Digest {
     roundup.push(`Funding odds ${Math.round(mcSuccess * 100)}% — ${plan.headline.replace(/\.$/, "").toLowerCase()}.`);
   }
   if (milestones[0]) roundup.push(`Milestone: ${milestones[0].headline}.`);
+  if (windDown) {
+    const soon = windDown.upcoming.find((e) => e.daysAway <= 14 && e.kind !== "kid");
+    if (soon) roundup.push(`Coming up: ${soon.label.toLowerCase()} ${soon.daysAway <= 1 ? "tomorrow" : `in ${soon.daysAway} days`}.`);
+    else if (windDown.thisWeek.items.length) roundup.push(`This week at work: ${windDown.thisWeek.items.slice(0, 3).join(", ")}.`);
+  }
+  const headlineMetrics = windDown ? pickMetrics(windDownMetrics(windDown), dayOfYear, 3) : [];
   if (movers[0] && Math.abs(movers[0].changePct) >= 0.02) {
     roundup.push(`${movers[0].symbol} ${movers[0].changePct >= 0 ? "led" : "lagged"} your holdings (${movers[0].changePct >= 0 ? "+" : ""}${(movers[0].changePct * 100).toFixed(1)}%).`);
   }
@@ -447,6 +471,8 @@ export function buildDigest(input: BuildDigestInput): Digest {
     keepInMind,
     holdingsNotes,
     seasonalNote,
+    windDown,
+    headlineMetrics,
   };
 }
 
@@ -482,7 +508,11 @@ function composeMarketOutlook(
 /** A one-line tease of what the featured milestone is about — WITHOUT repeating its
  *  headline (which has its own block). Lets the lede point at the day's milestone in
  *  fresh words, and it changes as the featured milestone rotates day to day. */
-function milestoneTease(kind: MilestoneKind, season: string, phase: "early" | "mid" | "late" = "mid", next = ""): string {
+function milestoneTease(kind: MilestoneKind, season: string, phase: "early" | "mid" | "late" = "mid", next = "", headline = ""): string {
+  // The wind-down kinds are already specific to the reader — say the thing itself.
+  if ((kind === "last" || kind === "break" || kind === "event" || kind === "kid") && headline) {
+    return kind === "kid" ? headline : headline[0].toLowerCase() + headline.slice(1); // kid headlines start with a name
+  }
   switch (kind) {
     case "season": {
       const n = next.toLowerCase();
@@ -526,10 +556,16 @@ function composeEditorial(a: {
 
   // Milestone-aware openers — point at today's featured marker in fresh words.
   if (a.featured) {
-    const tease = milestoneTease(a.featured.kind, season, a.seasonPhase, a.nextSeason);
-    pool.push(`Look up from the ticker for a second — ${tease}.`);
-    pool.push(`The numbers will take care of themselves today; the part worth a beat is further down — ${tease}.`);
-    pool.push(`One to actually notice this morning: ${tease}.`);
+    const tease = milestoneTease(a.featured.kind, season, a.seasonPhase, a.nextSeason, a.featured.headline);
+    const openers = [
+      `Look up from the ticker for a second — ${tease}.`,
+      `The numbers will take care of themselves today; the part worth a beat is further down — ${tease}.`,
+      `One to actually notice this morning: ${tease}.`,
+    ];
+    // A time-sensitive milestone (a "last" this week, a change days away) is the
+    // story today — lead with it rather than leaving it to the rotation.
+    if (a.featured.urgent) return openers[a.dayOfYear % openers.length];
+    pool.push(...openers);
   }
 
   // Mood-of-the-day openers — today's tape, lightly held.

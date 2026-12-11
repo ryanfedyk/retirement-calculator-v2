@@ -7,10 +7,13 @@
 
 import type { SimulationConfiguration } from "@/engine/calculator";
 import type { Season } from "@/lib/seasons";
+import type { WindDownBrief } from "@/lib/windDown/brief";
 
 export type MilestoneKind =
   | "phase" | "season" | "newyear" | "yearend" | "review"
-  | "networth" | "fi" | "concentration";
+  | "networth" | "fi" | "concentration"
+  // From the Wind-Down Studio plan:
+  | "last" | "break" | "event" | "kid";
 
 export interface Milestone {
   kind: MilestoneKind;
@@ -20,6 +23,9 @@ export interface Milestone {
   note: string;
   /** Ranking weight; the highest becomes the featured milestone. */
   weight: number;
+  /** Time-sensitive (happening now or within days): always featured ahead of the
+   *  evergreen rotation, so it can't be skipped on the day it matters. */
+  urgent?: boolean;
 }
 
 export interface MilestoneInput {
@@ -215,6 +221,9 @@ export function detectMilestones(input: MilestoneInput): Milestone[] {
  *  through everything worth marking rather than repeating one fact daily. */
 export function orderMilestones(ms: Milestone[], dayOfYear: number): Milestone[] {
   if (ms.length <= 1) return ms;
+  // Anything urgent leads (highest weight first); only the evergreen rest rotates.
+  const urgent = ms.filter((m) => m.urgent).sort((a, b) => b.weight - a.weight);
+  if (urgent.length) return [...urgent, ...orderMilestones(ms.filter((m) => !m.urgent), dayOfYear)];
   const sorted = [...ms].sort((a, b) => b.weight - a.weight);
   const k = ((dayOfYear % sorted.length) + sorted.length) % sorted.length;
   return [...sorted.slice(k), ...sorted.slice(0, k)];
@@ -222,4 +231,37 @@ export function orderMilestones(ms: Milestone[], dayOfYear: number): Milestone[]
 
 function money(n: number): string {
   return n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M` : `$${Math.round(n / 1000)}k`;
+}
+
+/** Milestones drawn from the Wind-Down Studio plan — the personal, dated moments:
+ *  a "last" happening now or soon, a break you're on or nearly at, a planned
+ *  change (team, manager, leave, exit, your own items), and kids' milestones. */
+export function windDownMilestones(b: WindDownBrief): Milestone[] {
+  const out: Milestone[] = [];
+  const inDays = (d: number) => (d <= 1 ? "tomorrow" : d < 14 ? `in ${d} days` : `in ${Math.round(d / 7)} weeks`);
+
+  for (const l of b.lasts) {
+    if (l.thisWeek) out.push({ kind: "last", headline: `This is your last ${l.label}`, note: `After this one, you never do it again. Worth noticing on the way past.`, weight: 90, urgent: true });
+    else if (l.daysAway <= 21) out.push({ kind: "last", headline: `Your last ${l.label} starts ${inDays(l.daysAway)}`, note: `The final run of a cycle you've done every year. ${l.when}, and then it's behind you for good.`, weight: 80, urgent: l.daysAway <= 7 });
+  }
+  if (b.currentBreak) out.push({ kind: "break", headline: `You're on ${b.currentBreak.toLowerCase()}`, note: `Protected time on your wind-down map. The plan says rest counts as progress this week.`, weight: 76 });
+  else if (b.nextBreak && b.nextBreak.daysAway <= 10) out.push({ kind: "break", headline: `${b.nextBreak.label} ${inDays(b.nextBreak.daysAway)}`, note: `${b.nextBreak.weeks} protected week${b.nextBreak.weeks === 1 ? "" : "s"} coming up. Hold the line until then.`, weight: 70 });
+
+  const eventNote: Record<string, string> = {
+    team: "The role change you planned to protect your energy. Clean handoffs now make the new craft easier.",
+    manager: "A new manager on the map. A short ramp, low friction if you set expectations early.",
+    leave: "Medical leave on your plan. Close loops and hand things off before it starts.",
+    relief: "A relief leave on your plan. Protected time is coming.",
+    exit: "The date everything else on the map is counting toward.",
+    item: "Something you put on your wind-down map yourself.",
+    promo: "Promo season is about to start. Know which parts you can skip.",
+  };
+  for (const e of b.upcoming) {
+    if (e.kind === "kid") {
+      if (e.daysAway <= 45) out.push({ kind: "kid", headline: `${e.label[0].toUpperCase()}${e.label.slice(1)} ${inDays(e.daysAway)}`, note: `A family milestone no spreadsheet can price. ${e.when}.`, weight: 74, urgent: e.daysAway <= 3 });
+    } else if (e.daysAway <= 28) {
+      out.push({ kind: "event", headline: `${e.label} ${inDays(e.daysAway)}`, note: `${eventNote[e.kind] ?? ""} ${e.when}.`.trim(), weight: 78, urgent: e.daysAway <= 7 });
+    }
+  }
+  return out;
 }

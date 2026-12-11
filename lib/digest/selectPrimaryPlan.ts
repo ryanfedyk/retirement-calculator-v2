@@ -6,6 +6,10 @@ export interface StoredPlanDoc {
   config?: SimulationConfiguration;                 // mirror of the ACTIVE scenario — not what the brief uses
   scenarios?: { id: string; config: SimulationConfiguration }[];
   primaryScenarioId?: string;
+  /** Wind-Down Studio state (raw; migrated when read) and the profile's kids —
+   *  both optional, used for the brief's personal facts. */
+  windDown?: unknown;
+  profile?: { children?: { name: string; birthDate: string }[] };
 }
 
 /**

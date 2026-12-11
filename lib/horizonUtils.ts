@@ -1,5 +1,6 @@
 import { HORIZON_CONFIG, type HorizonChild } from "@/config/horizonConfig";
 import type { MonthCell, ChildMilestone, LifeEvent } from "@/types/horizon";
+import { KID_MILESTONES as LIFE_MILESTONES } from "@/lib/kidMilestones";
 
 // Default retirement date (static fallback, 10y out). Call sites in the
 // Forecasting tab pass the DYNAMIC date from useRetirementDate(), and child-aware
@@ -169,41 +170,6 @@ export function getDailyMantra(): string {
   const dayIndex = Math.floor(Date.now() / 86_400_000) % mantras.length;
   return mantras[dayIndex];
 }
-
-const LIFE_MILESTONES: Array<{
-  age: number;
-  monthFn: (birthMonth: number) => number;
-  label: string;
-  shortLabel: string;
-  icon: string;
-  note: (name: string) => string;
-}> = [
-  {
-    age: 11, monthFn: () => 8,
-    label: "Middle school begins", shortLabel: "Middle school", icon: "🏫",
-    note: n => `${n}'s social world shifts dramatically this year. Be the steady anchor while it does.`,
-  },
-  {
-    age: 14, monthFn: () => 8,
-    label: "High school begins", shortLabel: "High school", icon: "🎒",
-    note: n => `Four years that shape ${n}'s story. Presence over productivity — starting now.`,
-  },
-  {
-    age: 16, monthFn: bm => bm,
-    label: "Driver's permit eligible", shortLabel: "Driver's permit", icon: "🚗",
-    note: n => `${n} can start driving. Make sure you're free enough to be in that passenger seat.`,
-  },
-  {
-    age: 18, monthFn: () => 5,
-    label: "High school graduation", shortLabel: "Graduation", icon: "🎓",
-    note: n => `${n} graduates. The chapter you spent your career protecting. You made it.`,
-  },
-  {
-    age: 18, monthFn: () => 8,
-    label: "College begins", shortLabel: "College", icon: "🏛️",
-    note: n => `${n} leaves for college. Everything you built toward was for this launch.`,
-  },
-];
 
 export function getLifeEvents(ret: Date = DEFAULT_RET, children: HorizonChild[] = []): LifeEvent[] {
   const now = new Date();

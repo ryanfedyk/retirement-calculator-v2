@@ -90,6 +90,8 @@ export async function POST(req: Request) {
       const digest = buildDigest({
         profile: { displayName }, config, snapshot, quotes,
         liveConcentratedPrice: live, now, previous: sendState?.lastMetrics, marketTrend,
+        // The Wind-Down Studio plan + kids, for the personal "this week / coming up" facts.
+        windDown: data.windDown, children: data.profile?.children ?? null,
       });
       // Gemini writes the lede + the market outlook; keep the deterministic ones
       // if it's unavailable.

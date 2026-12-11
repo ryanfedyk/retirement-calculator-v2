@@ -33,6 +33,31 @@ function moveLine(d: Digest): { text: string; color: string } {
 const kicker = (t: string) =>
   `<div style="font:700 11px/1 ${SANS};letter-spacing:.14em;text-transform:uppercase;color:${TEAL_DK}">${esc(t)}</div>`;
 
+const PROPER_FIRST_WORDS = new Set([
+  "I", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+  "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Christmas", "Thanksgiving", "Halloween",
+]);
+/** "Ryan, " + lede, with the lede's first word lowercased so it reads as one
+ *  sentence ("Ryan, another winter morning…"). Proper nouns keep their capital:
+ *  "I", months/days/holidays, acronyms ("S&P"), the reader's own name, kids'
+ *  names, and any word the lede capitalises again mid-sentence. */
+export function addressLede(name: string | null, lede: string, properNames: string[] = []): string {
+  if (!name) return lede;
+  const text = lede.trimStart();
+  if (new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)) return text; // already addressed
+  const m = /^([A-Za-z][\w'’&-]*)/.exec(text);
+  if (!m) return `${name}, ${text}`;
+  const word = m[1];
+  const bare = word.replace(/['’]s$/, "");
+  const keep =
+    !/^[A-Z][a-z]/.test(word) ||                       // acronym, lowercase already, or single letter
+    PROPER_FIRST_WORDS.has(bare) || bare.startsWith("I'") || bare.startsWith("I’") ||
+    properNames.some((n) => n && n.toLowerCase() === bare.toLowerCase()) ||
+    new RegExp(`[^.!?]\\s${bare}\\b`).test(text.slice(word.length)); // capitalised again mid-sentence → proper noun
+  return `${name}, ${keep ? text : word[0].toLowerCase() + text.slice(1)}`;
+}
+const ledeNames = (d: Digest) => (d.windDown?.kids ?? []).map((k) => k.name);
+
 const bullets = (items: string[]) =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">` +
   items.map((i) => `
@@ -150,7 +175,7 @@ export function renderDigestHtml(
     </td></tr>`);
 
   // ── Lede + the roundup (what's new, scannable) ──────────────────────────────
-  rows.push(row(`<div style="font:400 18px/1.5 ${SERIF};color:${INK}">${d.greetingName ? `${esc(d.greetingName)}, ` : ""}${esc(d.editorial)}</div>`, "padding:24px 32px 0"));
+  rows.push(row(`<div style="font:400 18px/1.5 ${SERIF};color:${INK}">${esc(addressLede(d.greetingName, d.editorial, ledeNames(d)))}</div>`, "padding:24px 32px 0"));
   rows.push(row(`<div style="height:18px"></div>${kicker("The roundup")}<div style="height:12px"></div>${bullets(d.roundup.map(esc))}`));
   if (d.headlineMetrics.length) {
     rows.push(row(`<div style="height:12px"></div>${kicker("By the numbers")}<div style="height:10px"></div>${metricTiles(d.headlineMetrics)}`));
@@ -279,7 +304,7 @@ export function renderDigestText(d: Digest): string {
   const L: string[] = [];
   L.push(`THE MORNING GLIDE — ${d.dateLabel}`);
   L.push("");
-  L.push(`${d.greetingName ? `${d.greetingName}, ` : ""}${d.editorial}`);
+  L.push(addressLede(d.greetingName, d.editorial, ledeNames(d)));
   L.push("");
   L.push("THE ROUNDUP:");
   for (const r of d.roundup) L.push(`  • ${r}`);

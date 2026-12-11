@@ -13,8 +13,8 @@ import { R, SERIF } from "./reclaimTheme";
 import {
   ENERGY_META, ENERGY_ORDER, MONTHS, PRESETS, DEFAULT_LAYERS,
   AMI, amiYear, amiMonth, formatAMI, AWI, awiYear, awiMonth, awiWk,
-  buildContext, computeCell, computeTheme, computeStats, computeCountdown, validateRelief, applyPreset, buildSummary, isPristine, isLegacyShape,
-  type EnergyState, type MarkerEnergy, type Marker, type WindDownState, type WindDownLayers, type CustomItem, type Countdown,
+  buildContext, computeCell, computeTheme, computeStats, validateRelief, applyPreset, buildSummary, isPristine, isLegacyShape,
+  type EnergyState, type MarkerEnergy, type Marker, type WindDownState, type WindDownLayers, type CustomItem,
 } from "@/lib/windDown/model";
 
 const LIFE_COLOR = R.plum;
@@ -52,7 +52,6 @@ export default function WindDownStudio() {
   const layers: WindDownLayers = st.layers ?? DEFAULT_LAYERS;
   const items: CustomItem[] = st.items ?? [];
   const stats  = useMemo(() => computeStats(ctx, st, layers), [ctx, st, layers]);
-  const countdown = useMemo(() => computeCountdown(ctx, st, layers, new Date()), [ctx, st, layers]);
   const relief = useMemo(() => validateRelief(ctx, st), [ctx, st]);
 
   // Family life events (kids' birthdays + school transitions) by cell.
@@ -175,8 +174,6 @@ export default function WindDownStudio() {
           </div>
         </div>
       )}
-
-      <CountdownStrip c={countdown} />
 
       {/* ── KPI tiles ── */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(148px, 1fr))", gap: 10, marginBottom: 14 }}>
@@ -612,89 +609,5 @@ function Editable({ text, ariaLabel, onCommit, style }: { text: string; ariaLabe
       onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.target as HTMLElement).blur(); } }}
       onBlur={(e) => onCommit(e.currentTarget.textContent ?? "")}
       style={{ cursor: "text", transition: "background 0.12s", ...style }}>{text}</div>
-  );
-}
-
-// ── Countdown strip ──────────────────────────────────────────────────────────
-// The reassuring read above the grid: real working weeks left (and how far
-// through the wind-down you are), the next good stretch, and the "lasts".
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const monthYear = (w: number) => `${MONTHS[awiMonth(w)]} ${awiYear(w)}`;
-
-function CountdownStrip({ c }: { c: Countdown }) {
-  const P = ENERGY_META.protected, F = ENERGY_META.friction;
-  const pct = Math.round(c.progress * 100);
-  const section: React.CSSProperties = { padding: "14px 16px", display: "flex", flexDirection: "column", gap: 4, minWidth: 0, background: R.card };
-  const big: React.CSSProperties = { fontFamily: SERIF, fontSize: 30, fontWeight: 500, lineHeight: 1.05, fontVariantNumeric: "tabular-nums" };
-  const sub: React.CSSProperties = { fontSize: 12, color: R.inkSoft, lineHeight: 1.4 };
-  const when = !c.nextGood ? "" : c.nextGood.daysAway === 0 ? "Starts today" : c.nextGood.daysAway <= 7 ? `In ${plural(c.nextGood.daysAway, "day")}` : `In ${plural(Math.round(c.nextGood.daysAway / 7), "week")}`;
-
-  return (
-    <div style={{ ...cardStyle, marginBottom: 14, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 1, background: R.lineSoft, overflow: "hidden" }}>
-      {/* Working weeks left */}
-      <div style={section}>
-        <span style={labelStyle}>Working weeks left</span>
-        <span style={{ ...big, color: R.ink }}>{c.workingLeft}</span>
-        <span style={sub}>Real weeks at work before you exit — vacations and leave already taken out.</span>
-        {c.started ? (
-          <div style={{ marginTop: 6 }}>
-            <div style={{ height: 6, borderRadius: 999, background: R.lineSoft, overflow: "hidden" }}>
-              <div style={{ width: `${pct}%`, height: "100%", borderRadius: 999, background: R.accent }} />
-            </div>
-            <span style={{ ...sub, fontSize: 11.5, marginTop: 4, display: "block" }}>{pct}% of the wind-down behind you</span>
-          </div>
-        ) : (
-          <span style={{ ...sub, fontSize: 11.5, marginTop: 2 }}>The wind-down begins {monthYear(c.windowStartAWI)}.</span>
-        )}
-        {c.drainingLeft > 0 && (
-          <span style={{ fontSize: 11.5, fontWeight: 600, color: F.ink, marginTop: 2 }}>Only {plural(c.drainingLeft, "draining week")} left — ever.</span>
-        )}
-      </div>
-
-      {/* Next good thing */}
-      <div style={section}>
-        <span style={labelStyle}>Next good thing</span>
-        {c.current ? (
-          <>
-            <span style={{ ...big, color: P.ink }}>Right now</span>
-            <span style={{ ...sub, color: R.ink, fontWeight: 600 }}>{c.current}</span>
-            <span style={sub}>Protected time — enjoy it.</span>
-          </>
-        ) : c.nextGood ? (
-          <>
-            <span style={{ ...big, color: P.ink }}>{when}</span>
-            <span style={{ ...sub, color: R.ink, fontWeight: 600 }}>{c.nextGood.label}</span>
-            <span style={sub}>{plural(c.nextGood.weeks, "week")} of protected time, from {monthYear(c.nextGood.awi)}.</span>
-          </>
-        ) : (
-          <span style={sub}>No protected time left before your exit — the exit itself is the next one.</span>
-        )}
-      </div>
-
-      {/* The lasts */}
-      <div style={section}>
-        <span style={labelStyle}>The lasts</span>
-        {c.nextLast ? (
-          <>
-            <span style={{ ...big, fontSize: 22, color: R.ink }}>Your last {c.nextLast.label}</span>
-            <span style={sub}>{monthYear(c.nextLast.awi)} — after that, never again.</span>
-          </>
-        ) : (
-          <span style={{ ...big, fontSize: 22, color: P.ink }}>All behind you</span>
-        )}
-        {c.lasts.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 6 }}>
-            {c.lasts.map((l) => (
-              <span key={l.topic} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, color: l.passed ? R.inkFaint : R.inkSoft, textDecoration: l.passed ? "line-through" : "none" }}>
-                {l.passed
-                  ? <Check size={12} color={P.mark} />
-                  : <span style={{ width: 10, height: 10, borderRadius: "50%", border: `1.5px solid ${R.line}`, flexShrink: 0 }} />}
-                Last {l.label} · {monthYear(l.awi)}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
   );
 }

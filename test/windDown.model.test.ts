@@ -141,7 +141,6 @@ describe("finished / current weeks (the 'now' boundary)", () => {
     const ctx = buildContext(EXIT, baseline(), NOW);
     const s = computeStats(ctx, baseline());
     expect(s.finished).toBe(0);
-    expect(s.remaining).toBe(s.total);
     expect(s.counts.protected + s.counts.coast + s.counts.flow + s.counts.friction).toBe(s.total);
   });
 
@@ -156,13 +155,17 @@ describe("finished / current weeks (the 'now' boundary)", () => {
     expect(computeCell(ctx, st, DEFAULT_LAYERS, 2028, 0, 1).finished).toBe(false); // ahead
   });
 
-  it("finished weeks stay inside the category counts; finished + remaining split the total", () => {
+  it("the overview is forward-looking: finished weeks are excluded from counts/total", () => {
     const now = AWI(2027, 5, 2);
-    const ctx = buildContext(EXIT, baseline(), NOW, now);
-    const s = computeStats(ctx, baseline());
-    expect(s.finished).toBeGreaterThan(0);
-    expect(s.finished + s.remaining).toBe(s.total);
-    expect(s.counts.protected + s.counts.coast + s.counts.flow + s.counts.friction).toBe(s.total);
+    const ahead = buildContext(EXIT, baseline(), NOW, now);
+    const sAhead = computeStats(ahead, baseline());
+    const sFull = computeStats(buildContext(EXIT, baseline(), NOW), baseline()); // no finished weeks
+    expect(sAhead.finished).toBeGreaterThan(0);
+    // counts/total cover only the weeks still ahead (current week included)
+    expect(sAhead.counts.protected + sAhead.counts.coast + sAhead.counts.flow + sAhead.counts.friction).toBe(sAhead.total);
+    // excluding the past shrinks the forward total; the whole plan is finished + total
+    expect(sAhead.total).toBeLessThan(sFull.total);
+    expect(sAhead.finished + sAhead.total).toBe(sFull.total);
   });
 
   it("post-exit retirement weeks are never finished or current", () => {

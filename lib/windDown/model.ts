@@ -420,30 +420,29 @@ export function computeTheme(ctx: WindDownContext, st: WindDownState, y: number,
 // ── Stats ─────────────────────────────────────────────────────────────────
 export interface WindDownStats {
   counts: Record<EnergyState, number>; total: number; pct: Record<EnergyState, number>;
-  finished: number; remaining: number;   // working weeks already lived through vs. still ahead
+  finished: number;   // working weeks already lived through — NOT included in counts/total/pct
 }
 /** Stats over the working window. Pass `yearFilter` to tally a single year (the
  *  per-year header breakdown); omit it for the whole window (the KPI tiles). The
- *  category counts are the full plan composition — `finished` weeks are included
- *  in them — while `finished`/`remaining` track how far through the plan you are. */
+ *  overview is forward-looking: `counts`/`total`/`pct` cover only weeks still
+ *  ahead (the current, in-progress week included); already-finished weeks are
+ *  excluded from them and tallied separately as `finished`, so the whole plan is
+ *  `finished + total`. Post-exit retirement weeks count toward neither. */
 export function computeStats(ctx: WindDownContext, st: WindDownState, layers: WindDownLayers = DEFAULT_LAYERS, yearFilter?: number): WindDownStats {
   const counts: Record<EnergyState, number> = { protected: 0, coast: 0, flow: 0, friction: 0 };
   let total = 0, finished = 0;
   const years = yearFilter != null ? [yearFilter] : ctx.years;
-  // Count only working-window weeks (up to and including the exit). Post-exit
-  // retirement weeks are "life after work", not protected off-ramp time, so they
-  // don't inflate the Protected tally or the denominator.
   for (const y of years) for (let m = 0; m < 12; m++) for (let wk = 1; wk <= 4; wk++) {
     const cell = computeCell(ctx, st, layers, y, m, wk);
-    if (cell.retired) continue;
+    if (cell.retired) continue;       // post-exit "life after work" — not plan weeks
+    if (cell.finished) { finished++; continue; } // already behind you — not forward-looking
     counts[cell.base]++; total++;
-    if (cell.finished) finished++;
   }
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
   return {
     counts, total,
     pct: { protected: pct(counts.protected), coast: pct(counts.coast), flow: pct(counts.flow), friction: pct(counts.friction) },
-    finished, remaining: total - finished,
+    finished,
   };
 }
 

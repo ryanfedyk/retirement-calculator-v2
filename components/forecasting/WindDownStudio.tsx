@@ -105,6 +105,27 @@ export default function WindDownStudio() {
     if (isPristine(st) || isLegacyShape(st as WindDownState & Record<string, unknown>)) setWindDown(applyPreset("baseline", exitYear));
   }, [st, exitYear, setWindDown]);
 
+  // On load, if "today" sits off-screen in a horizontally-scrolled year grid
+  // (common on mobile), nudge that grid so the current week is in view. Only
+  // scrolls the one grid that overflows, and never moves the page vertically.
+  const nowCellRef = useRef<HTMLTableCellElement | null>(null);
+  const didAutoScroll = useRef(false);
+  useEffect(() => {
+    if (didAutoScroll.current) return;
+    const el = nowCellRef.current;
+    const scroller = el?.closest("[data-wd-scroll]") as HTMLElement | null;
+    if (!el || !scroller) return;
+    const id = requestAnimationFrame(() => {
+      if (scroller.scrollWidth > scroller.clientWidth) {
+        const delta = (el.getBoundingClientRect().left - scroller.getBoundingClientRect().left)
+          - (scroller.clientWidth - el.clientWidth) / 2;
+        scroller.scrollLeft += delta;
+      }
+      didAutoScroll.current = true;
+    });
+    return () => cancelAnimationFrame(id);
+  }, [ctx, stats]);
+
   // ── Mutations ──────────────────────────────────────────────────────────────
   const patch = (p: Partial<WindDownState>) => setWindDown({ ...st, ...p, activePreset: "custom" });
   const setPreset = (key: string) => setWindDown({ ...applyPreset(key, exitYear), layers, items });  // keep layers + custom items
@@ -176,19 +197,24 @@ export default function WindDownStudio() {
         </div>
       </div>
 
-      {/* ── Progress: how many working weeks are already behind you ── */}
-      {stats.finished > 0 && (
-        <div style={{ ...cardStyle, padding: "9px 13px", marginBottom: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 12, fontWeight: 700, color: R.ink, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
-            {stats.finished} of {stats.total}
-            <span style={{ fontWeight: 500, color: R.inkSoft }}> weeks done</span>
-          </span>
-          <div style={{ flex: 1, minWidth: 120, height: 7, borderRadius: 999, background: R.ground2, overflow: "hidden" }}>
-            <div style={{ width: `${Math.round((stats.finished / stats.total) * 100)}%`, height: "100%", borderRadius: 999, background: R.accent }} />
+      {/* ── Progress: how many working weeks are already behind you.
+            The tiles above count only the weeks still ahead; this strip is where
+            the finished weeks are accounted for. whole = finished + weeks ahead. ── */}
+      {stats.finished > 0 && (() => {
+        const whole = stats.finished + stats.total;
+        return (
+          <div style={{ ...cardStyle, padding: "9px 13px", marginBottom: 14, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: R.ink, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
+              {stats.finished} of {whole}
+              <span style={{ fontWeight: 500, color: R.inkSoft }}> weeks done</span>
+            </span>
+            <div style={{ flex: 1, minWidth: 120, height: 7, borderRadius: 999, background: R.ground2, overflow: "hidden" }}>
+              <div style={{ width: `${whole ? Math.round((stats.finished / whole) * 100) : 0}%`, height: "100%", borderRadius: 999, background: R.accent }} />
+            </div>
+            <span style={{ fontSize: 11.5, color: R.inkFaint, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{stats.total} to go</span>
           </div>
-          <span style={{ fontSize: 11.5, color: R.inkFaint, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>{stats.remaining} to go</span>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ── Quick-bar: layer toggles + Customize (single row; pills scroll on mobile) ── */}
       <div style={{ ...cardStyle, padding: "9px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "nowrap" }}>
@@ -347,7 +373,7 @@ export default function WindDownStudio() {
                   </div>
                   <YearTally stats={yStats} />
                 </div>
-                <div style={{ overflowX: "auto" }}>
+                <div data-wd-scroll style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", minWidth: 1020, borderCollapse: "collapse", tableLayout: "fixed" }}>
                     <colgroup><col style={{ width: 58 }} />{MONTHS.map((_, i) => <col key={i} />)}</colgroup>
                     <thead>
@@ -381,7 +407,7 @@ export default function WindDownStudio() {
                             const cell = computeCell(ctx, st, layers, year, m, wk, extra);
                             const bc = markerColors(cell.base);
                             return (
-                              <td key={m} style={{ padding: 0, background: bc.tint, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
+                              <td key={m} ref={cell.current ? nowCellRef : undefined} style={{ padding: 0, background: bc.tint, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
                                 <div className="wd-cell" style={{
                                   position: "relative", minHeight: 44, padding: "5px 6px",
                                   opacity: cell.retired ? 0.72 : cell.finished ? 0.5 : 1,

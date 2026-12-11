@@ -165,10 +165,10 @@ export interface WindDownContext {
 // unless the caller passes the real current week); the live UI passes currentAWI().
 export function buildContext(exitYear: number, st: WindDownState, nowYear: number, nowAWI: number = AWI(nowYear, 0, 1)): WindDownContext {
   const safeExit = Number.isFinite(exitYear) && exitYear > nowYear ? exitYear : nowYear + 3;
-  // Show the FINAL stretch only — up to three years ending at the exit. A far-off
-  // exit shouldn't render a decade of grids; the season roadmap band above still
-  // shows the full arc. (Near exits start at the current year so "now" is visible.)
-  const startYear = Math.max(nowYear, safeExit - 2);
+  // Span the current year through the exit, so "now" (and its already-finished
+  // weeks) is always on the map. The window anchors at the current year even for
+  // a far-off exit; the season roadmap band above still shows the fuller arc.
+  const startYear = Math.min(nowYear, safeExit);
   const years: number[] = [];
   for (let y = startYear; y <= safeExit; y++) years.push(y);
 

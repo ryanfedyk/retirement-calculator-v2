@@ -292,7 +292,7 @@ export interface Marker { key: string; label: string; icon?: string; energy: Mar
 export interface CellModel { base: EnergyState; markers: Marker[]; retired: boolean }
 
 /** Coarse topic of a note, so an overlay doesn't repeat what the primary already says. */
-function noteTopic(label: string): string | null {
+export function noteTopic(label: string): string | null {
   const s = label.toLowerCase();
   if (s.includes("promo")) return "promo";
   if (s.includes("rsu") || s.includes("vest") || s.includes("bonus")) return "vest";

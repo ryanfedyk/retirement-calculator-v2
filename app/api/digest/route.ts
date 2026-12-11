@@ -8,7 +8,7 @@ import { svgToPng } from "@/lib/server/raster";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-// POST { profile?, config, snapshot, liveGoogPrice? } [?format=html]
+// POST { profile?, config, snapshot, liveGoogPrice?, windDown?, children? } [?format=html]
 // Builds the daily brief from the posted plan + freshly-fetched quotes. Returns
 // { digest, html, text } as JSON, or the raw HTML document when ?format=html (so
 // the brief can be opened/screenshotted directly). Scheduled SENDING to your
@@ -16,7 +16,7 @@ export const maxDuration = 30;
 export async function POST(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    const { profile, config, snapshot, liveGoogPrice } = await req.json();
+    const { profile, config, snapshot, liveGoogPrice, windDown, children } = await req.json();
     if (!config || !snapshot) {
       return NextResponse.json({ error: "config and snapshot are required" }, { status: 400 });
     }
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
       ? liveGoogPrice
       : (concSym ? quotes[concSym]?.price ?? 0 : 0);
 
-    const digest = buildDigest({ profile, config, snapshot, quotes, liveConcentratedPrice: live, marketTrend });
+    const digest = buildDigest({ profile, config, snapshot, quotes, liveConcentratedPrice: live, marketTrend, windDown, children: children ?? profile?.children ?? null });
     // Preview embeds the fan chart as a data: URI (fine in a browser; the real email
     // send uses a CID attachment instead, which Gmail/Outlook require).
     let mcFan: { src: string; startYear: number; endYear: number } | undefined;

@@ -100,6 +100,26 @@ function moversChart(movers: { symbol: string; changePct: number }[]): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.join("")}</table>`;
 }
 
+// The week's overall feel, from the Wind-Down Studio grading (email palette: warm, never red).
+const ENERGY_WORD: Record<string, string> = { protected: "protected", coast: "low-friction coast", flow: "engaged flow", friction: "friction-heavy" };
+const ENERGY_COLOR: Record<string, string> = { protected: TEAL, coast: "#5a8fb4", flow: "#c9962a", friction: WARM };
+const inDays = (n: number) => (n <= 0 ? "today" : n === 1 ? "tomorrow" : n < 14 ? `in ${n} days` : `in ${Math.round(n / 7)} weeks`);
+
+/** Today's rotating "By the numbers" tiles — a 3-up row of big figures. */
+function metricTiles(ms: { label: string; value: string; note: string }[]): string {
+  if (!ms.length) return "";
+  const w = Math.floor(100 / ms.length);
+  const cells = ms.map((m, i) => `
+      <td valign="top" width="${w}%" style="width:${w}%;padding:0 ${i < ms.length - 1 ? 8 : 0}px 0 0">
+        <div style="background:${HEADER};border:1px solid ${BORDER};border-radius:12px;padding:12px 13px">
+          <div style="font:700 10px/1.3 ${SANS};letter-spacing:.08em;text-transform:uppercase;color:${INK_SOFT}">${esc(m.label)}</div>
+          <div style="margin-top:7px;font:600 22px/1.1 ${SERIF};color:${INK}">${esc(m.value)}</div>
+          <div style="margin-top:6px;font:400 11.5px/1.45 ${SANS};color:${INK_SOFT}">${esc(m.note)}</div>
+        </div>
+      </td>`).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${cells}</tr></table>`;
+}
+
 export function renderDigestHtml(
   d: Digest,
   opts: { appUrl?: string; mcFan?: { src: string; startYear: number; endYear: number } } = {},
@@ -132,6 +152,9 @@ export function renderDigestHtml(
   // ── Lede + the roundup (what's new, scannable) ──────────────────────────────
   rows.push(row(`<div style="font:400 18px/1.5 ${SERIF};color:${INK}">${d.greetingName ? `${esc(d.greetingName)}, ` : ""}${esc(d.editorial)}</div>`, "padding:24px 32px 0"));
   rows.push(row(`<div style="height:18px"></div>${kicker("The roundup")}<div style="height:12px"></div>${bullets(d.roundup.map(esc))}`));
+  if (d.headlineMetrics.length) {
+    rows.push(row(`<div style="height:12px"></div>${kicker("By the numbers")}<div style="height:10px"></div>${metricTiles(d.headlineMetrics)}`));
+  }
 
   // ── The money — value, day move, plan odds, upside (one section) ─────────────
   const concPct = Math.round(d.portfolio.concentrationPct * 100);
@@ -211,12 +234,21 @@ export function renderDigestHtml(
         <div style="font:400 14px/1.6 ${SANS};color:${INK_MID}">${esc(feat.note)}</div>
       </div>` : "";
   const actions = d.framing.actions.length ? `<div style="height:14px"></div>${bullets(d.framing.actions.map(esc))}` : "";
+  const wd = d.windDown;
+  const comingUp = wd ? wd.upcoming.slice(0, 3) : [];
+  const thisWeekBlock = wd ? `
+      <div style="margin-top:14px;border-left:3px solid ${ENERGY_COLOR[wd.thisWeek.energy] ?? TEAL};padding:3px 0 3px 13px">
+        <div style="font:700 10px/1 ${SANS};letter-spacing:.12em;text-transform:uppercase;color:${INK_SOFT}">This week at work · ${esc(ENERGY_WORD[wd.thisWeek.energy] ?? wd.thisWeek.energy)}</div>
+        <div style="margin-top:7px;font:600 15px/1.45 ${SERIF};color:${INK}">${esc(wd.thisWeek.items.join(" · ") || wd.thisWeek.focus)}</div>
+        ${comingUp.length ? `<div style="margin-top:9px;font:400 13px/1.6 ${SANS};color:${INK_MID}">${comingUp.map((e) => `Coming up: <strong style="color:${INK}">${esc(e.label)}</strong> ${inDays(e.daysAway)} <span style="color:${INK_SOFT}">(${esc(e.when)})</span>`).join("<br/>")}</div>` : ""}
+      </div>` : "";
   rows.push(row(`
       ${kicker("Where you are")}
       <div style="height:10px"></div>
       <div style="font:600 17px/1.3 ${SERIF};color:${INK}">${esc(d.framing.seasonName)}${d.framing.seasonLabel ? ` <span style="font:400 13px/1 ${SANS};color:${INK_SOFT}">· ${esc(d.framing.seasonLabel)}</span>` : ""}</div>
       ${d.framing.tagline ? `<div style="margin-top:7px;font:400 14px/1.6 ${SANS};color:${INK_MID}">${esc(d.framing.tagline)}</div>` : ""}
       ${d.framing.permission ? `<div style="margin-top:12px;padding:4px 0 4px 14px;border-left:3px solid ${TEAL};font:italic 400 15px/1.5 ${SERIF};color:${INK_MID}">${esc(d.framing.permission)}</div>` : ""}
+      ${thisWeekBlock}
       ${milestoneBlock}
       ${phaseBlock}
       ${actions}`));
@@ -251,6 +283,11 @@ export function renderDigestText(d: Digest): string {
   L.push("");
   L.push("THE ROUNDUP:");
   for (const r of d.roundup) L.push(`  • ${r}`);
+  if (d.headlineMetrics.length) {
+    L.push("");
+    L.push("BY THE NUMBERS:");
+    for (const m of d.headlineMetrics) L.push(`  ${m.label}: ${m.value} — ${m.note}`);
+  }
   L.push("");
   L.push(`THE MONEY: ${usd(d.portfolio.investable)} investable · ${mv.text}`);
   L.push(`Net worth ${usd(d.portfolio.netWorth)}${d.portfolio.concentratedSymbol ? ` · ${Math.round(d.portfolio.concentrationPct * 100)}% in ${d.portfolio.concentratedSymbol}` : ""}`);
@@ -266,6 +303,10 @@ export function renderDigestText(d: Digest): string {
   L.push(`WHERE YOU ARE: ${d.framing.seasonName}${d.framing.seasonLabel ? ` (${d.framing.seasonLabel})` : ""}`);
   if (d.framing.tagline) L.push(d.framing.tagline);
   if (d.framing.permission) L.push(`"${d.framing.permission}"`);
+  if (d.windDown) {
+    L.push(`This week at work (${ENERGY_WORD[d.windDown.thisWeek.energy] ?? d.windDown.thisWeek.energy}): ${d.windDown.thisWeek.items.join(" · ") || d.windDown.thisWeek.focus}`);
+    for (const e of d.windDown.upcoming.slice(0, 3)) L.push(`  Coming up: ${e.label} ${inDays(e.daysAway)} (${e.when})`);
+  }
   if (d.milestones[0]) L.push(`★ ${d.milestones[0].headline} — ${d.milestones[0].note}`);
   if (d.phaseAlert) L.push(`Next up: ${d.phaseAlert.next} (${d.phaseAlert.startYear}, ~${d.phaseAlert.monthsAway}mo) — ${d.phaseAlert.whatChanges}`);
   for (const a of d.framing.actions) L.push(`  - ${a}`);

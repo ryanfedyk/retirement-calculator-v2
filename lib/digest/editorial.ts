@@ -1,6 +1,7 @@
 import "server-only";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { Digest } from "@/lib/digest/buildDigest";
+import { inWeeks } from "@/lib/windDown/brief";
 
 // gemini-4-hydrogen (Gemini 4 Hydrogen — fast, low-cost) is preferred; the rest
 // are fallbacks tried in order if the key/project can't reach the newer model, so
@@ -51,7 +52,7 @@ export async function writeBriefProse(d: Digest): Promise<BriefProse> {
 
 Write THREE things and return them as raw JSON (no markdown fences): {"lede": "...", "marketOutlook": "...", "motivation": "..."}
 
-1. "lede": 1-2 sentences, warm and a little witty, in second person. Set the mood and point at the day's most meaningful thread (today's featured milestone, or the plan — not the daily tape). When "Wind-down plan" facts are present, prefer ONE concrete personal thread from them — this week's work, something coming up, a "last", a break, or a child's milestone — and name the actual thing (e.g. the break, the team change, the child by name). Pick just one; never list several. No "Good morning", do NOT include the reader's name (the template adds it). VARY the opening every day — this runs daily, so it must not read like a template. NEVER use the phrases "the number isn't the headline" or "a marker on the calendar" or close variants. SEASON ACCURACY: use the Calendar fact — if you reference the season, match its phase. Only "early" means the season is beginning, so in mid/late season NEVER say "stepping into", "beginning of", "start of", "leaves just starting to turn", or anything implying it just started; in a LATE season treat it as winding down with the next season approaching (e.g. late autumn = nearly winter). The "Nth-to-last autumn" milestone counts autumns remaining; it does NOT mean this autumn is new.
+1. "lede": 1-2 sentences, warm and a little witty, in second person. Set the mood and point at the day's most meaningful thread (today's featured milestone, or the plan — not the daily tape). When "Wind-down plan" facts are present, prefer ONE concrete personal thread from them — this week's work, something coming up, a "last", a break, or a child's milestone — and name the actual thing (e.g. the break, the team change, the child by name). Pick just one; never list several. No "Good morning", do NOT include the reader's name (the template adds it). Express any timing in weeks ("next week", "in three weeks"), NEVER as a number of days. VARY the opening every day — this runs daily, so it must not read like a template. NEVER use the phrases "the number isn't the headline" or "a marker on the calendar" or close variants. SEASON ACCURACY: use the Calendar fact — if you reference the season, match its phase. Only "early" means the season is beginning, so in mid/late season NEVER say "stepping into", "beginning of", "start of", "leaves just starting to turn", or anything implying it just started; in a LATE season treat it as winding down with the next season approaching (e.g. late autumn = nearly winter). The "Nth-to-last autumn" milestone counts autumns remaining; it does NOT mean this autumn is new.
 
 2. "marketOutlook": 2-4 sentences synthesizing conditions into a calm read of the MONTHS AHEAD for a long-horizon, diversifying investor. Weave the data into a narrative (not a list). CRUCIAL: reflect the ACTUAL recent direction using the past-month figure and regime — if it's a drawdown, name the pullback plainly and frame the reassurance around it; if it's been strong, caution against extrapolating. Do NOT claim or imply markets are "cooperating," rising, or calm unless the data says so. Be measured and humble; emphasize that volatility is normal and the plan is built for a range of outcomes.
 
@@ -93,8 +94,8 @@ function windDownFacts(d: Digest): string[] {
     `Wind-down plan — working weeks left before exit: ${w.workingWeeksLeft}; draining weeks left: ${w.drainingWeeksLeft}; protected weeks ahead: ${w.protectedWeeksLeft}; exit: ${w.exit.when}`,
   ];
   if (w.currentBreak) out.push(`Wind-down plan — currently on: ${w.currentBreak}`);
-  else if (w.nextBreak) out.push(`Wind-down plan — next break: ${w.nextBreak.label} in ${w.nextBreak.daysAway} days (${w.nextBreak.weeks} weeks)`);
-  if (w.upcoming.length) out.push(`Wind-down plan — coming up: ${w.upcoming.slice(0, 4).map((e) => `${e.label} in ${e.daysAway} days`).join("; ")}`);
+  else if (w.nextBreak) out.push(`Wind-down plan — next break: ${w.nextBreak.label} ${inWeeks(w.nextBreak.weeksAway)} (${w.nextBreak.weeks} weeks long)`);
+  if (w.upcoming.length) out.push(`Wind-down plan — coming up: ${w.upcoming.slice(0, 4).map((e) => `${e.label} ${inWeeks(e.weeksAway)}`).join("; ")}`);
   if (w.lasts.length) out.push(`Wind-down plan — lasts ahead: ${w.lasts.map((l) => `last ${l.label} ${l.thisWeek ? "this week" : l.when}`).join("; ")}`);
   if (w.kids.length) out.push(`Kids: ${w.kids.map((k) => `${k.name} (${k.ageAtExit} at the exit, ${k.summersAfterExit} summers at home after it, graduates ${k.gradYear})`).join("; ")}`);
   return out;

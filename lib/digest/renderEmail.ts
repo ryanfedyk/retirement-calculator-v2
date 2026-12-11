@@ -8,6 +8,7 @@
 // repeats across the email.
 
 import { usd, type Digest } from "@/lib/digest/buildDigest";
+import { inWeeks, type BriefMonth, type BriefWeek, type DigestMetric, type WindDownBrief } from "@/lib/windDown/brief";
 
 // ── Palette (mirrors config/colors.ts) ──────────────────────────────────────
 const BG = "#fbfdfd", HEADER = "#f5faf8", CARD = "#ffffff";
@@ -128,21 +129,76 @@ function moversChart(movers: { symbol: string; changePct: number }[]): string {
 // The week's overall feel, from the Wind-Down Studio grading (email palette: warm, never red).
 const ENERGY_WORD: Record<string, string> = { protected: "protected", coast: "low-friction coast", flow: "engaged flow", friction: "friction-heavy" };
 const ENERGY_COLOR: Record<string, string> = { protected: TEAL, coast: "#5a8fb4", flow: "#c9962a", friction: WARM };
-const inDays = (n: number) => (n <= 0 ? "today" : n === 1 ? "tomorrow" : n < 14 ? `in ${n} days` : `in ${Math.round(n / 7)} weeks`);
+const ENERGY_LABEL: Record<string, string> = { protected: "Protected", coast: "Coast", flow: "Engaged flow", friction: "Friction" };
+const RETIRED_COLOR = "#dfe7e4";
 
-/** Today's rotating "By the numbers" tiles — a 3-up row of big figures. */
-function metricTiles(ms: { label: string; value: string; note: string }[]): string {
+/** Today's rotating "By the numbers": one figure per row (number left, words
+ *  right) so it reads cleanly at phone width instead of three squeezed tiles. */
+function metricList(ms: DigestMetric[]): string {
   if (!ms.length) return "";
-  const w = Math.floor(100 / ms.length);
-  const cells = ms.map((m, i) => `
-      <td valign="top" width="${w}%" style="width:${w}%;padding:0 ${i < ms.length - 1 ? 8 : 0}px 0 0">
-        <div style="background:${HEADER};border:1px solid ${BORDER};border-radius:12px;padding:12px 13px">
-          <div style="font:700 10px/1.3 ${SANS};letter-spacing:.08em;text-transform:uppercase;color:${INK_SOFT}">${esc(m.label)}</div>
-          <div style="margin-top:7px;font:600 22px/1.1 ${SERIF};color:${INK}">${esc(m.value)}</div>
-          <div style="margin-top:6px;font:400 11.5px/1.45 ${SANS};color:${INK_SOFT}">${esc(m.note)}</div>
-        </div>
-      </td>`).join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${cells}</tr></table>`;
+  const rows = ms.map((m, i) => {
+    const line = i === 0 ? "" : `border-top:1px solid ${BORDER};`;
+    return `<tr>
+      <td valign="top" width="72" style="width:72px;${line}padding:12px 14px 12px 0;white-space:nowrap">
+        <div style="font:600 28px/1 ${SERIF};color:${INK}">${esc(m.value)}</div>
+        ${m.unit ? `<div style="margin-top:4px;font:600 11px/1.2 ${SANS};letter-spacing:.06em;text-transform:uppercase;color:${INK_SOFT}">${esc(m.unit)}</div>` : ""}
+      </td>
+      <td valign="top" style="${line}padding:12px 0">
+        <div style="font:700 14px/1.35 ${SANS};color:${INK}">${esc(m.label)}</div>
+        <div style="margin-top:3px;font:400 13px/1.5 ${SANS};color:${INK_SOFT}">${esc(m.note)}</div>
+      </td>
+    </tr>`;
+  }).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>`;
+}
+
+const energySwatch = (energy: string) => `<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${ENERGY_COLOR[energy] ?? RETIRED_COLOR};vertical-align:middle"></span>`;
+const miniLabel = (t: string) => `<div style="font:700 10px/1 ${SANS};letter-spacing:.12em;text-transform:uppercase;color:${INK_SOFT}">${esc(t)}</div>`;
+
+/** The next 12 weeks as a row of energy-coloured blocks, this week outlined,
+ *  with the month written under the first week of each month. */
+function weekStrip(weeks: BriefWeek[]): string {
+  const w = (100 / weeks.length).toFixed(2);
+  const blocks = weeks.map((wk) => `<td width="${w}%" style="padding:0 1px"><div title="${esc(wk.label)}" style="height:${wk.current ? 22 : 26}px;border-radius:4px;background:${ENERGY_COLOR[wk.energy] ?? RETIRED_COLOR};${wk.current ? `border:2px solid ${INK};` : ""}"></div></td>`).join("");
+  // "Now" under this week; month names under each month's first week, skipping one that would sit right beside "Now".
+  const months = weeks.map((wk, i) => `<td width="${w}%" style="padding:5px 1px 0;font:600 10px/1 ${SANS};color:${wk.current ? INK : INK_SOFT};white-space:nowrap;overflow:visible">${wk.current ? "Now" : wk.month && !weeks[i - 1]?.current ? esc(wk.month) : ""}</td>`).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>${blocks}</tr><tr>${months}</tr></table>`;
+}
+
+/** The road from this month to the exit, one thin block per month, with each
+ *  year written under its January. */
+function roadStrip(road: BriefMonth[]): string {
+  const w = (100 / road.length).toFixed(2);
+  const blocks = road.map((m) => `<td width="${w}%" style="padding:0 1px"><div style="height:14px;border-radius:2px;background:${ENERGY_COLOR[m.energy]}"></div></td>`).join("");
+  const labels = road.map((m, i) => {
+    // Year labels sit under each January, but not so close to "Now"/"Exit" that they collide.
+    const t = i === 0 ? "Now" : i === road.length - 1 ? "Exit" : m.month === "Jan" && i >= 3 && i <= road.length - 4 ? String(m.year) : "";
+    return `<td width="${w}%" style="padding:5px 0 0;font:600 10px/1 ${SANS};color:${INK_SOFT};white-space:nowrap;overflow:visible${i === road.length - 1 ? ";text-align:right" : ""}">${t}</td>`;
+  }).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>${blocks}</tr><tr>${labels}</tr></table>`;
+}
+
+const legend = () => `<div style="margin-top:10px;font:400 11.5px/1.8 ${SANS};color:${INK_SOFT}">${["protected", "coast", "flow", "friction"].map((e) => `<span style="white-space:nowrap;margin-right:12px">${energySwatch(e)}&nbsp;${ENERGY_LABEL[e]}</span>`).join("")}</div>`;
+
+/** "Where you are" built from the Wind-Down plan: this week, the next 12 weeks,
+ *  what's coming, and the shape of the road to the exit. */
+function windDownBlock(wd: WindDownBrief): string {
+  const coming = wd.upcoming.slice(0, 3);
+  const comingHtml = coming.length ? `<div style="margin-top:12px;font:400 13.5px/1.7 ${SANS};color:${INK_MID}">${coming.map((e) => `<strong style="color:${INK}">${esc(e.label)}</strong> ${inWeeks(e.weeksAway)} <span style="color:${INK_SOFT}">· ${esc(e.when)}</span>`).join("<br/>")}</div>` : "";
+  const roadHtml = wd.road.length >= 3 ? `
+      <div style="margin-top:20px">${miniLabel(`The road to ${wd.exit.when}`)}</div>
+      <div style="height:9px"></div>${roadStrip(wd.road)}
+      <div style="margin-top:8px;font:400 13px/1.55 ${SANS};color:${INK_MID}">${wd.workingWeeksLeft} working ${wd.workingWeeksLeft === 1 ? "week" : "weeks"} and ${wd.protectedWeeksLeft} protected between here and the exit.</div>` : "";
+  return `
+      <div style="margin-top:16px;border-left:3px solid ${ENERGY_COLOR[wd.thisWeek.energy] ?? TEAL};padding:3px 0 3px 13px">
+        ${miniLabel(`This week · ${ENERGY_WORD[wd.thisWeek.energy] ?? wd.thisWeek.energy}`)}
+        <div style="margin-top:7px;font:600 15px/1.45 ${SERIF};color:${INK}">${esc(wd.thisWeek.items.join(" · ") || wd.thisWeek.focus)}</div>
+      </div>
+      <div style="margin-top:20px">${miniLabel("The next 12 weeks")}</div>
+      <div style="height:9px"></div>${weekStrip(wd.nextWeeks)}
+      ${comingHtml}
+      ${roadHtml}
+      ${legend()}`;
 }
 
 export function renderDigestHtml(
@@ -178,7 +234,7 @@ export function renderDigestHtml(
   rows.push(row(`<div style="font:400 18px/1.5 ${SERIF};color:${INK}">${esc(addressLede(d.greetingName, d.editorial, ledeNames(d)))}</div>`, "padding:24px 32px 0"));
   rows.push(row(`<div style="height:18px"></div>${kicker("The roundup")}<div style="height:12px"></div>${bullets(d.roundup.map(esc))}`));
   if (d.headlineMetrics.length) {
-    rows.push(row(`<div style="height:12px"></div>${kicker("By the numbers")}<div style="height:10px"></div>${metricTiles(d.headlineMetrics)}`));
+    rows.push(row(`<div style="height:12px"></div>${kicker("By the numbers")}<div style="height:10px"></div>${metricList(d.headlineMetrics)}`));
   }
 
   // ── The money — value, day move, plan odds, upside (one section) ─────────────
@@ -259,21 +315,14 @@ export function renderDigestHtml(
         <div style="font:400 14px/1.6 ${SANS};color:${INK_MID}">${esc(feat.note)}</div>
       </div>` : "";
   const actions = d.framing.actions.length ? `<div style="height:14px"></div>${bullets(d.framing.actions.map(esc))}` : "";
-  const wd = d.windDown;
-  const comingUp = wd ? wd.upcoming.slice(0, 3) : [];
-  const thisWeekBlock = wd ? `
-      <div style="margin-top:14px;border-left:3px solid ${ENERGY_COLOR[wd.thisWeek.energy] ?? TEAL};padding:3px 0 3px 13px">
-        <div style="font:700 10px/1 ${SANS};letter-spacing:.12em;text-transform:uppercase;color:${INK_SOFT}">This week at work · ${esc(ENERGY_WORD[wd.thisWeek.energy] ?? wd.thisWeek.energy)}</div>
-        <div style="margin-top:7px;font:600 15px/1.45 ${SERIF};color:${INK}">${esc(wd.thisWeek.items.join(" · ") || wd.thisWeek.focus)}</div>
-        ${comingUp.length ? `<div style="margin-top:9px;font:400 13px/1.6 ${SANS};color:${INK_MID}">${comingUp.map((e) => `Coming up: <strong style="color:${INK}">${esc(e.label)}</strong> ${inDays(e.daysAway)} <span style="color:${INK_SOFT}">(${esc(e.when)})</span>`).join("<br/>")}</div>` : ""}
-      </div>` : "";
+  const wdHtml = d.windDown ? windDownBlock(d.windDown) : "";
   rows.push(row(`
       ${kicker("Where you are")}
       <div style="height:10px"></div>
       <div style="font:600 17px/1.3 ${SERIF};color:${INK}">${esc(d.framing.seasonName)}${d.framing.seasonLabel ? ` <span style="font:400 13px/1 ${SANS};color:${INK_SOFT}">· ${esc(d.framing.seasonLabel)}</span>` : ""}</div>
       ${d.framing.tagline ? `<div style="margin-top:7px;font:400 14px/1.6 ${SANS};color:${INK_MID}">${esc(d.framing.tagline)}</div>` : ""}
       ${d.framing.permission ? `<div style="margin-top:12px;padding:4px 0 4px 14px;border-left:3px solid ${TEAL};font:italic 400 15px/1.5 ${SERIF};color:${INK_MID}">${esc(d.framing.permission)}</div>` : ""}
-      ${thisWeekBlock}
+      ${wdHtml}
       ${milestoneBlock}
       ${phaseBlock}
       ${actions}`));
@@ -330,7 +379,8 @@ export function renderDigestText(d: Digest): string {
   if (d.framing.permission) L.push(`"${d.framing.permission}"`);
   if (d.windDown) {
     L.push(`This week at work (${ENERGY_WORD[d.windDown.thisWeek.energy] ?? d.windDown.thisWeek.energy}): ${d.windDown.thisWeek.items.join(" · ") || d.windDown.thisWeek.focus}`);
-    for (const e of d.windDown.upcoming.slice(0, 3)) L.push(`  Coming up: ${e.label} ${inDays(e.daysAway)} (${e.when})`);
+    for (const e of d.windDown.upcoming.slice(0, 3)) L.push(`  Coming up: ${e.label} ${inWeeks(e.weeksAway)} (${e.when})`);
+    L.push(`  The road to ${d.windDown.exit.when}: ${d.windDown.workingWeeksLeft} working weeks and ${d.windDown.protectedWeeksLeft} protected.`);
   }
   if (d.milestones[0]) L.push(`★ ${d.milestones[0].headline} — ${d.milestones[0].note}`);
   if (d.phaseAlert) L.push(`Next up: ${d.phaseAlert.next} (${d.phaseAlert.startYear}, ~${d.phaseAlert.monthsAway}mo) — ${d.phaseAlert.whatChanges}`);

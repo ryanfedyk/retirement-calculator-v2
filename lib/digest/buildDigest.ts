@@ -17,7 +17,7 @@ import {
 import { runMonteCarlo, type MonteCarloBand } from "@/engine/montecarlo";
 import { buildSeasons, currentSeasonIndex, type Season } from "@/lib/seasons";
 import { detectMilestones, orderMilestones, windDownMilestones, type Milestone, type MilestoneKind } from "@/lib/digest/milestones";
-import { buildWindDownBrief, windDownMetrics, pickMetrics, type WindDownBrief, type DigestMetric, type BriefChild } from "@/lib/windDown/brief";
+import { buildWindDownBrief, inWeeks, windDownMetrics, pickMetrics, type WindDownBrief, type DigestMetric, type BriefChild } from "@/lib/windDown/brief";
 
 export interface QuoteLike { price: number; previousClose: number | null; changePct: number | null }
 
@@ -413,8 +413,8 @@ export function buildDigest(input: BuildDigestInput): Digest {
   }
   if (milestones[0]) roundup.push(`Milestone: ${milestones[0].headline}.`);
   if (windDown) {
-    const soon = windDown.upcoming.find((e) => e.daysAway <= 14 && e.kind !== "kid");
-    if (soon) roundup.push(`Coming up: ${soon.label.toLowerCase()} ${soon.daysAway <= 1 ? "tomorrow" : `in ${soon.daysAway} days`}.`);
+    const soon = windDown.upcoming.find((e) => e.weeksAway <= 2 && e.kind !== "kid");
+    if (soon) roundup.push(`Coming up: ${soon.label.toLowerCase()} ${inWeeks(soon.weeksAway)}.`);
     else if (windDown.thisWeek.items.length) roundup.push(`This week at work: ${windDown.thisWeek.items.slice(0, 3).join(", ")}.`);
   }
   const headlineMetrics = windDown ? pickMetrics(windDownMetrics(windDown), dayOfYear, 3) : [];

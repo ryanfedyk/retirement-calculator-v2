@@ -13,7 +13,7 @@ import { R, SERIF } from "./reclaimTheme";
 import {
   ENERGY_META, ENERGY_ORDER, MONTHS, PRESETS, DEFAULT_LAYERS,
   AMI, amiYear, amiMonth, formatAMI, AWI, awiYear, awiMonth, awiWk, currentAWI,
-  buildContext, computeCell, computeTheme, computeStats, validateRelief, applyPreset, buildSummary, isPristine, isLegacyShape,
+  buildContext, computeCell, computeStats, validateRelief, applyPreset, buildSummary, isPristine, isLegacyShape,
   type EnergyState, type MarkerEnergy, type Marker, type WindDownState, type WindDownLayers, type WindDownStats, type CustomItem,
 } from "@/lib/windDown/model";
 
@@ -131,11 +131,7 @@ export default function WindDownStudio() {
   const setPreset = (key: string) => setWindDown({ ...applyPreset(key, exitYear), layers, items });  // keep layers + custom items
   const setLayer = (k: keyof WindDownLayers, on: boolean) => setWindDown({ ...st, layers: { ...layers, [k]: on } });
   const resetEdits = () => setWindDown({ ...st, items: [], themes: {} });
-  const editTheme = (y: number, m: number, text: string) => {
-    const clean = text.trim() || "—";
-    if (st.themes[`${y}-${m}`] === clean) return;
-    setWindDown({ ...st, themes: { ...st.themes, [`${y}-${m}`]: clean }, activePreset: "custom" });
-  };
+
   const updateItem = (id: string, p: Partial<CustomItem>) => setWindDown({ ...st, items: items.map((it) => (it.id === id ? { ...it, ...p } : it)), activePreset: "custom" });
   const deleteItem = (id: string) => setWindDown({ ...st, items: items.filter((it) => it.id !== id), activePreset: "custom" });
   const copySummary = async () => { try { await navigator.clipboard.writeText(buildSummary(ctx, st)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* blocked */ } };
@@ -380,22 +376,6 @@ export default function WindDownStudio() {
                       <tr style={{ background: R.ground, borderBottom: `1px solid ${R.line}` }}>
                         <th style={thMonth(R)}>Month</th>
                         {MONTHS.map((mo) => <th key={mo} style={thCol(R)}>{mo}</th>)}
-                      </tr>
-                      <tr style={{ background: `color-mix(in oklab, ${R.ground} 55%, ${R.card})`, borderBottom: `1px solid ${R.line}` }}>
-                        <td style={{ ...tdLabel(R), fontSize: 10 }}>Focus</td>
-                        {MONTHS.map((_, m) => {
-                          const theme = computeTheme(ctx, st, year, m);
-                          const overridden = Object.prototype.hasOwnProperty.call(st.themes, `${year}-${m}`);
-                          return (
-                            <td key={m} style={{ padding: 3, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
-                              <Editable text={theme} ariaLabel={`${MONTHS[m]} ${year} focus`} onCommit={(v) => editTheme(year, m, v)} style={{
-                                minHeight: 28, fontSize: 10.5, fontWeight: 500, lineHeight: 1.25, borderRadius: 6, padding: "4px 5px",
-                                color: overridden ? R.ink : R.inkSoft, background: overridden ? ENERGY_META.flow.tint : "transparent",
-                                border: `1px solid ${overridden ? ENERGY_META.flow.border : "transparent"}`,
-                              }} />
-                            </td>
-                          );
-                        })}
                       </tr>
                     </thead>
                     <tbody>
@@ -677,14 +657,6 @@ function thMonth(r: typeof R): React.CSSProperties { return { padding: "7px 8px"
 function thCol(r: typeof R): React.CSSProperties { return { padding: "7px 6px", textAlign: "left", fontSize: 11, fontWeight: 700, color: r.ink, borderRight: `1px solid ${r.lineSoft}` }; }
 function tdLabel(r: typeof R): React.CSSProperties { return { padding: "6px 8px", fontSize: 10.5, fontWeight: 600, color: r.inkFaint, background: `color-mix(in oklab, ${r.ground} 40%, ${r.card})`, borderRight: `1px solid ${r.line}`, verticalAlign: "top", whiteSpace: "nowrap" }; }
 
-function Editable({ text, ariaLabel, onCommit, style }: { text: string; ariaLabel: string; onCommit: (v: string) => void; style: React.CSSProperties }) {
-  return (
-    <div data-wd-edit contentEditable suppressContentEditableWarning role="textbox" aria-label={ariaLabel} spellCheck={false}
-      onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.target as HTMLElement).blur(); } }}
-      onBlur={(e) => onCommit(e.currentTarget.textContent ?? "")}
-      style={{ cursor: "text", transition: "background 0.12s", ...style }}>{text}</div>
-  );
-}
 
 // A small info button that reveals help text in a popover. Click/tap toggles it
 // (so it works on touch screens); Escape or a click outside closes it. The

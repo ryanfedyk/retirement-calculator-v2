@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   AMI, AWI, awiYear, awiMonth, awiWk, currentAWI, buildContext, applyPreset, computeWeek, computeStats, computeTheme,
   validateRelief, buildSummary, isPristine, isLegacyShape, DEFAULT_WIND_DOWN, migrateWindDown,
+  weeksInMonth, awiDay, awiOfDate, weekStartDate, fromLegacyAWI, hasLegacyWeeks,
   overlayMarkers, computeCell, customMarkers, mostSevere, DEFAULT_LAYERS,
   type WindDownState, type WindDownLayers, type Marker, type CustomItem,
 } from "@/lib/windDown/model";
@@ -12,6 +13,53 @@ const ALL_OFF: WindDownLayers = { life: false, promo: false, reviews: false, ves
 const NOW = 2026;
 const EXIT = 2029;
 const baseline = (): WindDownState => applyPreset("baseline", EXIT);
+/** Real weeks (Mondays) in a set of years. */
+const weeksIn = (years: number[]) => years.reduce((n, y) => n + Array.from({ length: 12 }, (_, m) => weeksInMonth(y, m)).reduce((a, b) => a + b, 0), 0);
+
+describe("real calendar weeks", () => {
+  it("each week starts on a Monday and belongs to the month that Monday is in", () => {
+    for (const [y, m] of [[2026, 11], [2027, 0], [2027, 1], [2028, 1], [2029, 3]] as const) {
+      for (let wk = 1; wk <= weeksInMonth(y, m); wk++) {
+        const d = weekStartDate(AWI(y, m, wk));
+        expect(d.getDay()).toBe(1);
+        expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([y, m, awiDay(AWI(y, m, wk))]);
+        expect([awiYear(AWI(y, m, wk)), awiMonth(AWI(y, m, wk)), awiWk(AWI(y, m, wk))]).toEqual([y, m, wk]);
+      }
+    }
+  });
+  it("months have 4 or 5 weeks and years 52 or 53, with no gaps between months", () => {
+    expect(weeksInMonth(2026, 11)).toBe(4);   // Dec 2026: 7, 14, 21, 28
+    expect(weeksInMonth(2029, 3)).toBe(5);    // Apr 2029: 2, 9, 16, 23, 30
+    expect(weeksIn([2026])).toBe(52);
+    expect(weeksIn([2029])).toBe(53);         // 2029 starts and ends on a Monday
+    expect(AWI(2027, 0, 1)).toBe(AWI(2026, 11, weeksInMonth(2026, 11)) + 1);
+  });
+  it("is timezone-free across daylight-saving changes", () => {
+    expect(awiOfDate(new Date(2027, 2, 14))).toBe(AWI(2027, 2, 2));  // DST starts that morning in the US
+    expect(awiOfDate(new Date(2027, 10, 7))).toBe(AWI(2027, 10, 1)); // and ends
+  });
+});
+
+describe("migrating items saved on the old 4-weeks-a-month grid", () => {
+  const legacy = (y: number, m: number, wk: number) => (y * 12 + m) * 4 + (wk - 1);
+  it("keeps the same month and week number", () => {
+    expect(fromLegacyAWI(legacy(2027, 2, 2))).toBe(AWI(2027, 2, 2));
+    expect(fromLegacyAWI(legacy(2029, 3, 4))).toBe(AWI(2029, 3, 4));
+    expect(fromLegacyAWI(AWI(2027, 2, 2))).toBe(AWI(2027, 2, 2)); // already real: untouched
+  });
+  it("migrates stored items once, and is a no-op after", () => {
+    const old = { ...baseline(), items: [{ id: "a", label: "Trip", energy: null, startAWI: legacy(2027, 6, 1), endAWI: legacy(2027, 6, 3) }] };
+    expect(hasLegacyWeeks(old)).toBe(true);
+    const m = migrateWindDown(old)!;
+    expect(m.items[0]).toMatchObject({ startAWI: AWI(2027, 6, 1), endAWI: AWI(2027, 6, 3) });
+    expect(hasLegacyWeeks(m)).toBe(false);
+    expect(migrateWindDown(m)!.items).toEqual(m.items);
+  });
+  it("shows a not-yet-migrated item on the right weeks anyway", () => {
+    const old = { ...baseline(), items: [{ id: "a", label: "Trip", energy: null, startAWI: legacy(2027, 6, 1), endAWI: legacy(2027, 6, 1) }] };
+    expect(customMarkers(old, 2027, 6, 1).map((x) => x.label)).toEqual(["Trip"]);
+  });
+});
 
 describe("buildContext — year derivation", () => {
   it("spans the current year through the exit year", () => {
@@ -59,7 +107,8 @@ describe("computeWeek — the energy map", () => {
   const st = baseline();
 
   it("exit week is a protected milestone", () => {
-    const w = computeWeek(ctx, st, 2029, 3, 4);
+    const w = computeWeek(ctx, st, 2029, 3, weeksInMonth(2029, 3)); // Apr 2029 has five Mondays
+    expect(weeksInMonth(2029, 3)).toBe(5);
     expect(w.type).toBe("protected");
     expect(w.isMilestone).toBe(true);
     expect(w.note).toMatch(/exit/i);
@@ -101,7 +150,7 @@ describe("computeWeek — the energy map", () => {
   it("LTD labels the taper instead of a hard stop", () => {
     const ltd = applyPreset("ltd", EXIT);
     const lctx = buildContext(EXIT, ltd, NOW);
-    expect(computeWeek(lctx, ltd, 2029, 3, 4).note).toMatch(/ltd/i);
+    expect(computeWeek(lctx, ltd, 2029, 3, 5).note).toMatch(/ltd/i);
     expect(computeWeek(lctx, ltd, 2029, 6, 1).note).toMatch(/disability/i);
   });
   it("the exit month is adjustable within the exit year", () => {
@@ -119,11 +168,11 @@ describe("computeStats", () => {
     const s = computeStats(ctx, baseline());
     expect(s.counts.protected + s.counts.coast + s.counts.flow + s.counts.friction).toBe(s.total);
     expect(s.total).toBeGreaterThan(0);
-    expect(s.total).toBeLessThan(ctx.years.length * 48); // post-exit weeks are not counted
+    expect(s.total).toBeLessThan(weeksIn(ctx.years)); // post-exit weeks are not counted
   });
   it("does not count retirement weeks as protected", () => {
     const ctx = buildContext(EXIT, baseline(), NOW);
-    const full = ctx.years.length * 48;
+    const full = weeksIn(ctx.years);
     const s = computeStats(ctx, baseline());
     // the ~8 post-exit months of the exit year (May–Dec) are excluded
     expect(full - s.total).toBeGreaterThanOrEqual(28);
@@ -131,10 +180,10 @@ describe("computeStats", () => {
 });
 
 describe("finished / current weeks (the 'now' boundary)", () => {
-  it("currentAWI maps a date to the idealized 4-week grid", () => {
-    expect(currentAWI(new Date(2026, 11, 11))).toBe(AWI(2026, 11, 2)); // Dec 11 → wk 2
-    expect(currentAWI(new Date(2026, 0, 1))).toBe(AWI(2026, 0, 1));     // Jan 1 → wk 1
-    expect(currentAWI(new Date(2026, 5, 28))).toBe(AWI(2026, 5, 4));    // Jun 28 → wk 4
+  it("currentAWI maps a date to its real Monday–Sunday week", () => {
+    expect(currentAWI(new Date(2026, 11, 11))).toBe(AWI(2026, 11, 1)); // Fri Dec 11 → week of Mon Dec 7
+    expect(currentAWI(new Date(2026, 0, 1))).toBe(AWI(2025, 11, 5));   // Thu Jan 1 → week of Mon Dec 29, 2025
+    expect(currentAWI(new Date(2026, 5, 28))).toBe(AWI(2026, 5, 4));   // Sun Jun 28 → week of Mon Jun 22
   });
 
   it("without a nowAWI, nothing reads as finished (back-compat)", () => {
@@ -169,7 +218,7 @@ describe("finished / current weeks (the 'now' boundary)", () => {
   });
 
   it("post-exit retirement weeks are never finished or current", () => {
-    const now = AWI(2029, 11, 4); // past the April 2029 exit
+    const now = AWI(2029, 11, 4); // December 2029, past the April 2029 exit
     const ctx = buildContext(EXIT, baseline(), NOW, now);
     const cell = computeCell(ctx, baseline(), DEFAULT_LAYERS, 2029, 6, 1); // July 2029, post-exit
     expect(cell.retired).toBe(true);
@@ -187,7 +236,7 @@ describe("computeStats — per-year filter", () => {
     expect(sum).toBe(whole.total);
     for (const s of perYear) {
       expect(s.counts.protected + s.counts.coast + s.counts.flow + s.counts.friction).toBe(s.total);
-      expect(s.total).toBeLessThanOrEqual(48);
+      expect(s.total).toBeLessThanOrEqual(53); // at most one real year of weeks
     }
   });
 });

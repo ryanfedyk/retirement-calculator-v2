@@ -5,26 +5,24 @@
 // server-safe (no client imports), so the email route can call it directly.
 
 import {
-  AMI, AWI, amiYear, amiMonth, awiYear, awiMonth, awiWk, MONTHS,
+  AMI, AWI, amiYear, amiMonth, awiYear, awiMonth, awiWk, MONTHS, weeksInMonth, weekStartDate, awiOfDate,
   buildContext, computeCell, computeTheme, migrateWindDown, noteTopic,
   type EnergyState, type CellModel,
 } from "./model";
 import { KID_MILESTONES } from "@/lib/kidMilestones";
 
-/** First calendar day of an absolute week (weeks are days 1–7, 8–14, 15–21, 22+). */
-export const weekStartDate = (w: number) => new Date(awiYear(w), awiMonth(w), (awiWk(w) - 1) * 7 + 1);
-/** The absolute week a date falls in. */
-export const awiOfDate = (d: Date) => AWI(d.getFullYear(), d.getMonth(), Math.min(4, Math.floor((d.getDate() - 1) / 7) + 1));
+// Real calendar weeks (Monday–Sunday) come from the model; re-exported for callers.
+export { weekStartDate, awiOfDate };
 const monthYear = (w: number) => `${MONTHS[awiMonth(w)]} ${awiYear(w)}`;
 const DAY = 86_400_000;
 
-/** Countdowns are in the Studio's own weeks (4 per month), never days, so they
+/** Countdowns are in real calendar weeks, never days, so they
  *  always match the grid: "this week", "next week", "in 5 weeks", "in 4 months". */
 export function inWeeks(n: number): string {
   if (n <= 0) return "this week";
   if (n === 1) return "next week";
   if (n < 12) return `in ${n} weeks`;
-  const mo = Math.round(n / 4);
+  const mo = Math.round(n / 4.345); // average weeks per month
   return `in ${mo} month${mo === 1 ? "" : "s"}`;
 }
 
@@ -62,7 +60,7 @@ export function buildWindDownBrief(opts: {
   const ctx = buildContext(opts.exitYear, st, now.getFullYear());
   const layers = st.layers;
   const nowW = awiOfDate(now);
-  const exitW = AWI(amiYear(ctx.exitAMI), amiMonth(ctx.exitAMI), 4);
+  const exitW = AWI(amiYear(ctx.exitAMI), amiMonth(ctx.exitAMI), weeksInMonth(amiYear(ctx.exitAMI), amiMonth(ctx.exitAMI)));
   const horizon = new Date(now.getTime() + (opts.lookAheadDays ?? 70) * DAY);
   const cellAt = (w: number) => computeCell(ctx, st, layers, awiYear(w), awiMonth(w), awiWk(w));
   const goodLabel = (c: CellModel) => c.markers.find((mk) => mk.energy === "protected")?.label ?? c.markers[0]?.label ?? "Protected time";
@@ -78,7 +76,9 @@ export function buildWindDownBrief(opts: {
   let working = 0, draining = 0, protectedLeft = 0;
   let nextBreak: WindDownBrief["nextBreak"] = null;
   let inBreak = false, prevProtected = false;
-  const lastBy = new Map<string, number>();
+  // For each recurring cycle, the final run (season) still ahead: its first and last week.
+  const lastBy = new Map<string, { start: number; end: number }>();
+  const runStart = new Map<string, number>();
   const upcoming: BriefEvent[] = [];
   let prevTopics = new Set<string>();
 
@@ -97,7 +97,11 @@ export function buildWindDownBrief(opts: {
     prevProtected = isProt;
 
     const topics = topicsOf(c);
-    for (const t of topics) if (LAST_LABEL[t]) lastBy.set(t, w);
+    for (const t of topics) {
+      if (!LAST_LABEL[t]) continue;
+      if (!prevTopics.has(t)) runStart.set(t, w);
+      lastBy.set(t, { start: runStart.get(t) ?? w, end: w });
+    }
     // The start of a promo season inside the look-ahead window is worth a heads-up.
     if (w > nowW && topics.has("promo") && !prevTopics.has("promo") && weekStartDate(w) <= horizon) {
       upcoming.push({ kind: "promo", label: "Promo season begins", weeksAway: w - nowW, when: monthYear(w) });
@@ -141,7 +145,7 @@ export function buildWindDownBrief(opts: {
 
   upcoming.sort((a, b) => a.weeksAway - b.weeksAway);
   const lasts = [...lastBy.entries()]
-    .map(([topic, w]) => ({ topic, label: LAST_LABEL[topic], when: monthYear(w), weeksAway: w - nowW, thisWeek: w === nowW, w }))
+    .map(([topic, r]) => ({ topic, label: LAST_LABEL[topic], when: monthYear(r.start), weeksAway: Math.max(0, r.start - nowW), thisWeek: nowW >= r.start && nowW <= r.end, w: r.start }))
     .sort((a, b) => a.w - b.w)
     .map(({ w, ...l }) => { void w; return l; });
 
@@ -161,7 +165,7 @@ export function buildWindDownBrief(opts: {
   for (let a = AMI(awiYear(nowW), awiMonth(nowW)); a <= ctx.exitAMI; a++) {
     const y = amiYear(a), m = amiMonth(a);
     const tally: Partial<Record<EnergyState, number>> = {};
-    for (let wk = 1; wk <= 4; wk++) {
+    for (let wk = 1; wk <= weeksInMonth(y, m); wk++) {
       const w = AWI(y, m, wk);
       if (w < nowW) continue;
       const c = cellAt(w);

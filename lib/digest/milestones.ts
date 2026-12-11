@@ -244,7 +244,7 @@ export function windDownMilestones(b: WindDownBrief): Milestone[] {
     else if (l.weeksAway <= 3) out.push({ kind: "last", headline: `Your last ${l.label} starts ${inWeeks(l.weeksAway)}`, note: `The final run of a cycle you've done every year. ${l.when}, and then it's behind you for good.`, weight: 80, urgent: l.weeksAway <= 1 });
   }
   if (b.currentBreak) out.push({ kind: "break", headline: `You're on ${b.currentBreak.toLowerCase()}`, note: `Protected time on your wind-down map. The plan says rest counts as progress this week.`, weight: 76 });
-  else if (b.nextBreak && b.nextBreak.weeksAway <= 1) out.push({ kind: "break", headline: `${b.nextBreak.label} ${inWeeks(b.nextBreak.weeksAway)}`, note: `${b.nextBreak.weeks} protected week${b.nextBreak.weeks === 1 ? "" : "s"} coming up. Hold the line until then.`, weight: 70 });
+  else if (b.nextBreak && b.nextBreak.weeksAway <= 2) out.push({ kind: "break", headline: `${b.nextBreak.label} ${inWeeks(b.nextBreak.weeksAway)}`, note: `${b.nextBreak.weeks} protected week${b.nextBreak.weeks === 1 ? "" : "s"} coming up. Hold the line until then.`, weight: 70 });
 
   const eventNote: Record<string, string> = {
     team: "The role change you planned to protect your energy. Clean handoffs now make the new craft easier.",

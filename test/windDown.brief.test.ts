@@ -9,18 +9,20 @@ import { DEFAULT_SIM_CONFIG, DEFAULT_SNAPSHOT } from "@/config/sharedConfig";
 const EXIT = 2029;
 const KIDS = [{ name: "Maya", birthDate: "2020-06-15" }, { name: "Theo", birthDate: "2017-09-10" }];
 const raw = applyPreset("baseline", EXIT);
-const DEC10 = new Date(2026, 11, 10); // Dec wk 2, before the 2027 wind-down window
+const DEC10 = new Date(2026, 11, 10); // Thu Dec 10 2026 → the week of Mon Dec 7 (Dec wk 1)
 const brief = (now: Date, lookAheadDays?: number) => buildWindDownBrief({ raw, exitYear: EXIT, now, children: KIDS, lookAheadDays })!;
 
 describe("week/date helpers", () => {
   it("phrases countdowns in weeks, never days", () => {
-    expect([0, 1, 2, 11, 12, 30].map(inWeeks)).toEqual(["this week", "next week", "in 2 weeks", "in 11 weeks", "in 3 months", "in 8 months"]);
+    expect([0, 1, 2, 11, 12, 30].map(inWeeks)).toEqual(["this week", "next week", "in 2 weeks", "in 11 weeks", "in 3 months", "in 7 months"]);
   });
 
   it("map dates to weeks and back", () => {
-    expect(awiOfDate(DEC10)).toBe(AWI(2026, 11, 2));
-    expect(weekStartDate(AWI(2026, 11, 3)).getDate()).toBe(15);
-    expect(awiOfDate(new Date(2026, 11, 31))).toBe(AWI(2026, 11, 4));
+    // Real Monday–Sunday weeks: Dec 2026's Mondays are the 7th, 14th, 21st and 28th.
+    expect(awiOfDate(DEC10)).toBe(AWI(2026, 11, 1));
+    expect(weekStartDate(AWI(2026, 11, 3)).getDate()).toBe(21);
+    expect(awiOfDate(new Date(2026, 11, 31))).toBe(AWI(2026, 11, 4)); // Thu Dec 31 → week of Mon Dec 28
+    expect(awiOfDate(new Date(2027, 0, 3))).toBe(AWI(2026, 11, 4));   // Sun Jan 3 still belongs to that week
   });
 });
 
@@ -39,17 +41,17 @@ describe("buildWindDownBrief", () => {
   it("counts weeks left (vacations and leave out) and finds the next break", () => {
     const b = brief(DEC10);
     expect(b.workingWeeksLeft).toBeGreaterThan(50);
-    expect(b.workingWeeksLeft).toBeLessThan(AWI(2029, 3, 4) - AWI(2026, 11, 2));
+    expect(b.workingWeeksLeft).toBeLessThan(AWI(2029, 3, 5) - AWI(2026, 11, 1));
     expect(b.drainingWeeksLeft).toBeGreaterThan(0);
     expect(b.protectedWeeksLeft).toBeGreaterThan(0);
-    expect(b.nextBreak).toMatchObject({ label: "Year-end wind-down", weeksAway: 1, weeks: 2 });
+    expect(b.nextBreak).toMatchObject({ label: "Year-end wind-down", weeksAway: 2, weeks: 2 });
     expect(b.exit.when).toBe("Apr 2029");
   });
 
   it("lists dated moments in the look-ahead window, soonest first", () => {
     const b = brief(DEC10, 120);
     expect(b.upcoming.map((e) => e.kind)).toEqual(["promo", "manager"]);
-    expect(b.upcoming[0]).toMatchObject({ label: "Promo season begins", when: "Mar 2027", weeksAway: 11 });
+    expect(b.upcoming[0]).toMatchObject({ label: "Promo season begins", when: "Mar 2027", weeksAway: 12 });
     expect(brief(DEC10).upcoming).toEqual([]); // default 70-day window: nothing yet
   });
 
@@ -76,7 +78,7 @@ describe("the week strip and the road to the exit", () => {
     expect(nextWeeks).toHaveLength(12);
     expect(nextWeeks[0]).toMatchObject({ current: true, month: "Dec" });
     expect(nextWeeks.filter((w) => w.current)).toHaveLength(1);
-    expect(nextWeeks.map((w) => w.month).filter(Boolean)).toEqual(["Dec", "Jan", "Feb", "Mar"]);
+    expect(nextWeeks.map((w) => w.month).filter(Boolean)).toEqual(["Dec", "Jan", "Feb"]); // Dec 7 → Feb 22
     expect(nextWeeks[2].energy).toBe("protected"); // year-end wind-down
   });
 
@@ -113,14 +115,21 @@ describe("rotating metrics", () => {
 describe("wind-down milestones", () => {
   it("flags a break that's days away", () => {
     const ms = windDownMilestones(brief(DEC10));
-    expect(ms.map((m) => m.headline)).toContain("Year-end wind-down next week");
+    expect(ms.map((m) => m.headline)).toContain("Year-end wind-down in 2 weeks");
   });
   it("pins 'this is your last promo season' ahead of the evergreen rotation", () => {
-    const ms = windDownMilestones(brief(new Date(2027, 8, 25))); // Sep 2027 wk 4 — the final promo week
+    const ms = windDownMilestones(brief(new Date(2027, 8, 25))); // inside the final promo season (Sep 2027)
     const last = ms.find((m) => m.kind === "last");
     expect(last).toMatchObject({ headline: "This is your last promo season", urgent: true });
     const evergreen: Milestone[] = [{ kind: "season", headline: "x", note: "", weight: 95 }, { kind: "fi", headline: "y", note: "", weight: 99 }];
     for (const day of [1, 2, 3]) expect(orderMilestones([...evergreen, ...ms], day)[0].headline).toBe("This is your last promo season");
+  });
+});
+
+describe("lasts cover the whole final season", () => {
+  it("reads as 'this is your last' from the season's first week, and counts to its start before then", () => {
+    expect(brief(new Date(2027, 8, 8)).lasts.find((l) => l.topic === "promo")).toMatchObject({ thisWeek: true, weeksAway: 0 });
+    expect(brief(new Date(2027, 7, 23)).lasts.find((l) => l.topic === "promo")).toMatchObject({ thisWeek: false, weeksAway: 2, when: "Sep 2027" });
   });
 });
 

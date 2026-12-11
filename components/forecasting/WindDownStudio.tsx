@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState, useEffect, useRef } from "react";
-import { Sparkles, Loader2, RotateCcw, Copy, Check, SlidersHorizontal, X, Plus, Trash2 } from "lucide-react";
+import { Sparkles, Loader2, RotateCcw, Copy, Check, SlidersHorizontal, X, Plus, Trash2, Info } from "lucide-react";
 import { useFinancialStore } from "@/store/useFinancialStore";
 import { useMacroSeasons } from "@/hooks/useMacroSeasons";
 import { useLivePrices } from "@/hooks/useLivePrices";
@@ -41,7 +41,7 @@ export default function WindDownStudio() {
   const setWindDown   = useFinancialStore((s) => s.setWindDown);
   const resetWindDown = useFinancialStore((s) => s.resetWindDown);
 
-  const { seasons, currentIndex, source } = useMacroSeasons();
+  const { seasons, source } = useMacroSeasons();
   const { livePrices } = useLivePrices();
   const { children } = useHorizonProfile();
   const isMobile = useIsMobile(820);
@@ -130,7 +130,6 @@ export default function WindDownStudio() {
   };
   const deleteFromDialog = (d: DialogState) => { if (d.id) deleteItem(d.id); setDialog(null); };
 
-  const currentSeason = seasons[currentIndex];
   const LAYER_DEFS: { key: keyof WindDownLayers; label: string; color: string; disabled?: boolean }[] = [
     { key: "life", label: "Life events", color: LIFE_COLOR, disabled: !hasLife },
     { key: "promo", label: "Promo", color: ENERGY_META.friction.mark },
@@ -140,40 +139,17 @@ export default function WindDownStudio() {
 
   return (
     <div style={{ color: R.ink }}>
-      {/* ── Header ── */}
-      <div style={{ marginBottom: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <h2 style={{ fontFamily: SERIF, fontSize: "clamp(22px, 5vw, 29px)", fontWeight: 500, letterSpacing: "-0.015em", margin: 0, lineHeight: 1.1 }}>The Wind-Down Studio</h2>
-          {source === "gemini" && <Badge icon={<Sparkles size={10} />}>AI-themed</Badge>}
-          {source === "building" && <Badge icon={<Loader2 size={10} className="wd-spin" />}>Personalizing…</Badge>}
-        </div>
-        <p style={{ fontSize: 13.5, color: R.inkSoft, lineHeight: 1.55, margin: "8px 0 0", maxWidth: 720 }}>
+      {/* ── Header (the how-to lives behind the info button) ── */}
+      <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+        <h2 style={{ fontFamily: SERIF, fontSize: "clamp(22px, 5vw, 29px)", fontWeight: 500, letterSpacing: "-0.015em", margin: 0, lineHeight: 1.1 }}>The Wind-Down Studio</h2>
+        <InfoTip label="How the Wind-Down Studio works">
           Map the last stretch of work week by week. Click any line to edit it, and hover a week and hit <strong>+</strong> to
-          add one. Set the timing in the dialog or the <strong>Customize</strong> panel. Each week box is coloured by its most
+          add one. Set the timing in the dialog or the <strong>Customize</strong> panel. Each week is coloured by its most
           demanding item. This is a planning layer; it doesn&apos;t change your financial projection.
-        </p>
+        </InfoTip>
+        {source === "gemini" && <Badge icon={<Sparkles size={10} />}>AI-themed</Badge>}
+        {source === "building" && <Badge icon={<Loader2 size={10} className="wd-spin" />}>Personalizing…</Badge>}
       </div>
-
-      {/* ── Phase roadmap band ── */}
-      {currentSeason && (
-        <div style={{ ...cardStyle, padding: "14px 16px", marginBottom: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 10 }}>
-            <span style={labelStyle}>Your seasons</span>
-            <span style={{ fontSize: 11.5, color: R.inkSoft }}>You are here: <strong style={{ color: currentSeason.color }}>{currentSeason.name}</strong></span>
-          </div>
-          <div style={{ display: "flex", gap: 2, height: 30 }}>
-            {seasons.map((s, i) => (
-              <div key={s.id} title={`${s.name} · intensity ${s.intensity}%`} style={{
-                flex: "1 1 0", minWidth: 40, borderRadius: i === 0 ? "8px 0 0 8px" : i === seasons.length - 1 ? "0 8px 8px 0" : 0,
-                background: i === currentIndex ? s.color : `color-mix(in oklab, ${s.color} ${i < currentIndex ? 42 : 24}%, ${R.card})`,
-                display: "flex", alignItems: "center", justifyContent: "center",
-              }}>
-                <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", color: i === currentIndex ? "#fff" : R.inkSoft, whiteSpace: "nowrap", overflow: "hidden", padding: "0 4px" }}>{s.label}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* ── KPI tiles ── */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(148px, 1fr))", gap: 10, marginBottom: 14 }}>
@@ -609,5 +585,38 @@ function Editable({ text, ariaLabel, onCommit, style }: { text: string; ariaLabe
       onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.target as HTMLElement).blur(); } }}
       onBlur={(e) => onCommit(e.currentTarget.textContent ?? "")}
       style={{ cursor: "text", transition: "background 0.12s", ...style }}>{text}</div>
+  );
+}
+
+// A small info button that reveals help text in a popover. Click/tap toggles it
+// (so it works on touch screens); Escape or a click outside closes it. The
+// popover anchors to the nearest positioned ancestor (the header row), so it
+// spans from the row's left edge and never runs off a narrow screen.
+function InfoTip({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+  return (
+    <span ref={ref} style={{ display: "inline-flex" }}>
+      <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen((v) => !v)} style={{
+        display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, borderRadius: 999,
+        border: `1px solid ${open ? R.accent : R.line}`, background: open ? `color-mix(in oklab, ${R.accent} 12%, ${R.card})` : R.card,
+        color: open ? R.accentInk : R.inkSoft, cursor: "pointer", padding: 0,
+      }}><Info size={15} /></button>
+      {open && (
+        <span role="tooltip" style={{
+          position: "absolute", top: "calc(100% + 8px)", left: 0, zIndex: 20, width: "min(440px, 100%)",
+          padding: "11px 13px", borderRadius: 12, background: R.card2, border: `1px solid ${R.line}`,
+          boxShadow: "0 8px 24px rgba(26,38,32,0.14)", fontSize: 12.5, lineHeight: 1.5, color: R.inkSoft,
+        }}>{children}</span>
+      )}
+    </span>
   );
 }

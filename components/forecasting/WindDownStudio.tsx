@@ -442,10 +442,10 @@ const labelStyle: React.CSSProperties = { fontSize: 10.5, fontWeight: 700, lette
 
 /** A week by month + week number, clamped to the weeks that month actually has. */
 const weekAt = (y: number, m: number, wk: number) => AWI(y, m, Math.min(wk, weeksInMonth(y, m)));
-/** The real weeks of the month an index sits in, labelled by their Monday ("Dec 7"). */
+/** The real weeks of the month an index sits in, labelled by their Monday's day ("7", "14"…). */
 const weekOpts = (awi: number) => {
   const y = awiYear(awi), m = awiMonth(awi);
-  return Array.from({ length: weeksInMonth(y, m) }, (_, i) => ({ value: String(i + 1), label: `${MONTHS[m]} ${awiDay(AWI(y, m, i + 1))}` }));
+  return Array.from({ length: weeksInMonth(y, m) }, (_, i) => ({ value: String(i + 1), label: String(awiDay(AWI(y, m, i + 1))) }));
 };
 
 function ItemEditor({ item, years, onChange, onDelete }: { item: CustomItem; years: number[]; onChange: (p: Partial<CustomItem>) => void; onDelete: () => void }) {
@@ -456,8 +456,8 @@ function ItemEditor({ item, years, onChange, onDelete }: { item: CustomItem; yea
   const Edge = ({ awi, set }: { awi: number; set: (awi: number) => void }) => (
     <div style={{ display: "flex", gap: 4 }}>
       <Select value={String(awiMonth(awi))} onChange={(v) => set(weekAt(awiYear(awi), parseInt(v, 10), awiWk(awi)))} options={monthOpts} />
-      <Select value={String(awiYear(awi))} onChange={(v) => set(weekAt(parseInt(v, 10), awiMonth(awi), awiWk(awi)))} options={yearOpts} />
       <Select value={String(awiWk(awi))} onChange={(v) => set(AWI(awiYear(awi), awiMonth(awi), parseInt(v, 10)))} options={weekOpts(awi)} />
+      <Select value={String(awiYear(awi))} onChange={(v) => set(weekAt(parseInt(v, 10), awiMonth(awi), awiWk(awi)))} options={yearOpts} />
     </div>
   );
   const c = markerColors(item.energy ?? "note");
@@ -510,8 +510,8 @@ function ItemDialog({ value, years, onChange, onSave, onDelete, onCancel }: {
       <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: R.inkFaint }}>{label}</span>
       <div style={{ display: "flex", gap: 5 }}>
         <Select value={String(awiMonth(awi))} onChange={(v) => set(weekAt(awiYear(awi), parseInt(v, 10), awiWk(awi)))} options={monthOpts} />
-        <Select value={String(awiYear(awi))} onChange={(v) => set(weekAt(parseInt(v, 10), awiMonth(awi), awiWk(awi)))} options={yearOpts} />
         <Select value={String(awiWk(awi))} onChange={(v) => set(AWI(awiYear(awi), awiMonth(awi), parseInt(v, 10)))} options={weekOpts(awi)} />
+        <Select value={String(awiYear(awi))} onChange={(v) => set(weekAt(parseInt(v, 10), awiMonth(awi), awiWk(awi)))} options={yearOpts} />
       </div>
     </div>
   );
@@ -563,8 +563,8 @@ function ItemDialog({ value, years, onChange, onSave, onDelete, onCancel }: {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <Edge awi={value.startAWI} set={(a) => onChange({ startAWI: a, endAWI: Math.max(a, value.endAWI) })} label="From" />
-          <Edge awi={value.endAWI} set={(a) => onChange({ endAWI: a })} label="To" />
+          <Edge awi={value.startAWI} set={(a) => onChange({ startAWI: a, endAWI: Math.max(a, value.endAWI) })} label="Starts the week of" />
+          <Edge awi={value.endAWI} set={(a) => onChange({ endAWI: a })} label="Ends the week of" />
         </div>
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 2 }}>

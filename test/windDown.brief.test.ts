@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { applyPreset, AWI } from "@/lib/windDown/model";
-import { buildWindDownBrief, windDownMetrics, pickMetrics, awiOfDate, weekStartDate } from "@/lib/windDown/brief";
+import { buildWindDownBrief, windDownMetrics, pickMetrics, awiOfDate, weekStartDate, inWeeks } from "@/lib/windDown/brief";
 import { windDownMilestones, orderMilestones, type Milestone } from "@/lib/digest/milestones";
 import { buildDigest } from "@/lib/digest/buildDigest";
 import { renderDigestHtml, renderDigestText } from "@/lib/digest/renderEmail";
@@ -13,6 +13,10 @@ const DEC10 = new Date(2026, 11, 10); // Dec wk 2, before the 2027 wind-down win
 const brief = (now: Date, lookAheadDays?: number) => buildWindDownBrief({ raw, exitYear: EXIT, now, children: KIDS, lookAheadDays })!;
 
 describe("week/date helpers", () => {
+  it("phrases countdowns in weeks, never days", () => {
+    expect([0, 1, 2, 11, 12, 30].map(inWeeks)).toEqual(["this week", "next week", "in 2 weeks", "in 11 weeks", "in 3 months", "in 8 months"]);
+  });
+
   it("map dates to weeks and back", () => {
     expect(awiOfDate(DEC10)).toBe(AWI(2026, 11, 2));
     expect(weekStartDate(AWI(2026, 11, 3)).getDate()).toBe(15);
@@ -38,14 +42,14 @@ describe("buildWindDownBrief", () => {
     expect(b.workingWeeksLeft).toBeLessThan(AWI(2029, 3, 4) - AWI(2026, 11, 2));
     expect(b.drainingWeeksLeft).toBeGreaterThan(0);
     expect(b.protectedWeeksLeft).toBeGreaterThan(0);
-    expect(b.nextBreak).toMatchObject({ label: "Year-end wind-down", daysAway: 5, weeks: 2 });
+    expect(b.nextBreak).toMatchObject({ label: "Year-end wind-down", weeksAway: 1, weeks: 2 });
     expect(b.exit.when).toBe("Apr 2029");
   });
 
   it("lists dated moments in the look-ahead window, soonest first", () => {
     const b = brief(DEC10, 120);
     expect(b.upcoming.map((e) => e.kind)).toEqual(["promo", "manager"]);
-    expect(b.upcoming[0]).toMatchObject({ label: "Promo season begins", when: "Mar 2027", daysAway: 81 });
+    expect(b.upcoming[0]).toMatchObject({ label: "Promo season begins", when: "Mar 2027", weeksAway: 11 });
     expect(brief(DEC10).upcoming).toEqual([]); // default 70-day window: nothing yet
   });
 
@@ -66,7 +70,33 @@ describe("buildWindDownBrief", () => {
   });
 });
 
+describe("the week strip and the road to the exit", () => {
+  it("shows this week and the next 11, months marked on their first week", () => {
+    const { nextWeeks } = brief(DEC10);
+    expect(nextWeeks).toHaveLength(12);
+    expect(nextWeeks[0]).toMatchObject({ current: true, month: "Dec" });
+    expect(nextWeeks.filter((w) => w.current)).toHaveLength(1);
+    expect(nextWeeks.map((w) => w.month).filter(Boolean)).toEqual(["Dec", "Jan", "Feb", "Mar"]);
+    expect(nextWeeks[2].energy).toBe("protected"); // year-end wind-down
+  });
+
+  it("runs month by month from now to the exit month", () => {
+    const { road } = brief(DEC10);
+    expect(road[0]).toMatchObject({ month: "Dec", year: 2026 });
+    expect(road[road.length - 1]).toMatchObject({ month: "Apr", year: 2029 });
+    expect(road).toHaveLength(29);
+    for (const m of road) expect(["protected", "coast", "flow", "friction"]).toContain(m.energy);
+  });
+});
+
 describe("rotating metrics", () => {
+  it("never counts in days, and keeps values short", () => {
+    for (const m of windDownMetrics(brief(DEC10))) {
+      expect(`${m.label} ${m.value} ${m.unit ?? ""} ${m.note}`).not.toMatch(/\bdays?\b/i);
+      expect(m.value.length).toBeLessThanOrEqual(6);
+    }
+  });
+
   const pool = windDownMetrics(brief(DEC10));
   it("builds a varied pool", () => {
     const keys = pool.map((m) => m.key);
@@ -83,7 +113,7 @@ describe("rotating metrics", () => {
 describe("wind-down milestones", () => {
   it("flags a break that's days away", () => {
     const ms = windDownMilestones(brief(DEC10));
-    expect(ms.map((m) => m.headline)).toContain("Year-end wind-down in 5 days");
+    expect(ms.map((m) => m.headline)).toContain("Year-end wind-down next week");
   });
   it("pins 'this is your last promo season' ahead of the evergreen rotation", () => {
     const ms = windDownMilestones(brief(new Date(2027, 8, 25))); // Sep 2027 wk 4 — the final promo week

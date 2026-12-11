@@ -7,7 +7,7 @@
 
 import type { SimulationConfiguration } from "@/engine/calculator";
 import type { Season } from "@/lib/seasons";
-import type { WindDownBrief } from "@/lib/windDown/brief";
+import { inWeeks, type WindDownBrief } from "@/lib/windDown/brief";
 
 export type MilestoneKind =
   | "phase" | "season" | "newyear" | "yearend" | "review"
@@ -238,14 +238,13 @@ function money(n: number): string {
  *  change (team, manager, leave, exit, your own items), and kids' milestones. */
 export function windDownMilestones(b: WindDownBrief): Milestone[] {
   const out: Milestone[] = [];
-  const inDays = (d: number) => (d <= 1 ? "tomorrow" : d < 14 ? `in ${d} days` : `in ${Math.round(d / 7)} weeks`);
 
   for (const l of b.lasts) {
     if (l.thisWeek) out.push({ kind: "last", headline: `This is your last ${l.label}`, note: `After this one, you never do it again. Worth noticing on the way past.`, weight: 90, urgent: true });
-    else if (l.daysAway <= 21) out.push({ kind: "last", headline: `Your last ${l.label} starts ${inDays(l.daysAway)}`, note: `The final run of a cycle you've done every year. ${l.when}, and then it's behind you for good.`, weight: 80, urgent: l.daysAway <= 7 });
+    else if (l.weeksAway <= 3) out.push({ kind: "last", headline: `Your last ${l.label} starts ${inWeeks(l.weeksAway)}`, note: `The final run of a cycle you've done every year. ${l.when}, and then it's behind you for good.`, weight: 80, urgent: l.weeksAway <= 1 });
   }
   if (b.currentBreak) out.push({ kind: "break", headline: `You're on ${b.currentBreak.toLowerCase()}`, note: `Protected time on your wind-down map. The plan says rest counts as progress this week.`, weight: 76 });
-  else if (b.nextBreak && b.nextBreak.daysAway <= 10) out.push({ kind: "break", headline: `${b.nextBreak.label} ${inDays(b.nextBreak.daysAway)}`, note: `${b.nextBreak.weeks} protected week${b.nextBreak.weeks === 1 ? "" : "s"} coming up. Hold the line until then.`, weight: 70 });
+  else if (b.nextBreak && b.nextBreak.weeksAway <= 1) out.push({ kind: "break", headline: `${b.nextBreak.label} ${inWeeks(b.nextBreak.weeksAway)}`, note: `${b.nextBreak.weeks} protected week${b.nextBreak.weeks === 1 ? "" : "s"} coming up. Hold the line until then.`, weight: 70 });
 
   const eventNote: Record<string, string> = {
     team: "The role change you planned to protect your energy. Clean handoffs now make the new craft easier.",
@@ -258,9 +257,9 @@ export function windDownMilestones(b: WindDownBrief): Milestone[] {
   };
   for (const e of b.upcoming) {
     if (e.kind === "kid") {
-      if (e.daysAway <= 45) out.push({ kind: "kid", headline: `${e.label[0].toUpperCase()}${e.label.slice(1)} ${inDays(e.daysAway)}`, note: `A family milestone no spreadsheet can price. ${e.when}.`, weight: 74, urgent: e.daysAway <= 3 });
-    } else if (e.daysAway <= 28) {
-      out.push({ kind: "event", headline: `${e.label} ${inDays(e.daysAway)}`, note: `${eventNote[e.kind] ?? ""} ${e.when}.`.trim(), weight: 78, urgent: e.daysAway <= 7 });
+      if (e.weeksAway <= 6) out.push({ kind: "kid", headline: `${e.label[0].toUpperCase()}${e.label.slice(1)} ${inWeeks(e.weeksAway)}`, note: `A family milestone no spreadsheet can price. ${e.when}.`, weight: 74, urgent: e.weeksAway === 0 });
+    } else if (e.weeksAway <= 4) {
+      out.push({ kind: "event", headline: `${e.label} ${inWeeks(e.weeksAway)}`, note: `${eventNote[e.kind] ?? ""} ${e.when}.`.trim(), weight: 78, urgent: e.weeksAway <= 1 });
     }
   }
   return out;

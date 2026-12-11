@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
 import { R, SERIF } from "./reclaimTheme";
+import { InfoTip } from "./InfoTip";
 
 /**
  * A full-viewport immersive frame for a launched forecasting tool. The section
@@ -14,9 +15,10 @@ import { R, SERIF } from "./reclaimTheme";
  * own header/footer and scroll internally (used by the Design flow).
  */
 export default function ToolStage({
-  eyebrow, title, onClose, children, fill = false, maxWidth = 1040,
+  eyebrow, title, info, onClose, children, fill = false, maxWidth = 1040,
 }: {
   eyebrow?: string;
+  info?: React.ReactNode;     // optional "how this works" text behind an (i) in the title bar
   title: string;
   onClose: () => void;
   children: React.ReactNode;
@@ -45,9 +47,10 @@ export default function ToolStage({
 
       {/* Pinned title bar — kept slim so the tool has the height. Capped + centred
           to the same column as the body so the whole tool reads as one document. */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0, paddingBottom: fill ? 10 : 12, width: "100%", maxWidth: maxWidth || undefined, margin: maxWidth ? "0 auto" : undefined }}>
-        <div style={{ minWidth: 0, flex: 1, display: "flex", alignItems: "baseline", gap: 8 }}>
+      <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 12, flexShrink: 0, paddingBottom: fill ? 10 : 12, width: "100%", maxWidth: maxWidth || undefined, margin: maxWidth ? "0 auto" : undefined }}>
+        <div style={{ minWidth: 0, flex: 1, display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontFamily: SERIF, fontSize: "clamp(17px, 4.5vw, 21px)", fontWeight: 500, color: R.ink, letterSpacing: "-0.01em", lineHeight: 1.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</span>
+          {info && <InfoTip label={`How ${title} works`}>{info}</InfoTip>}
           {eyebrow && (
             <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: "0.16em", textTransform: "uppercase", color: R.inkFaint, flexShrink: 0 }}>{eyebrow}</span>
           )}

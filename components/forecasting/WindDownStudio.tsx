@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState, useEffect, useRef } from "react";
-import { RotateCcw, Copy, Check, SlidersHorizontal, X, Plus, Trash2, Info } from "lucide-react";
+import { RotateCcw, Copy, Check, SlidersHorizontal, X, Plus, Trash2 } from "lucide-react";
 import { useFinancialStore } from "@/store/useFinancialStore";
 import { useMacroSeasons } from "@/hooks/useMacroSeasons";
 import { useLivePrices } from "@/hooks/useLivePrices";
@@ -191,11 +191,6 @@ export default function WindDownStudio() {
 
       {/* ── Quick-bar: layer toggles + Customize (single row; pills scroll on mobile) ── */}
       <div style={{ ...cardStyle, position: "relative", padding: "9px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "nowrap" }}>
-        <InfoTip label="How the Wind-Down Studio works">
-          Map the last stretch of work week by week. Tap any line to edit it, or use <strong>+</strong> to add an item or a
-          note. Set timing in the dialog or the <strong>Customize</strong>{" "}panel. Each week is coloured by its most demanding
-          graded item. This is a planning layer; it doesn&apos;t change your financial projection.
-        </InfoTip>
         {!isMobile && <span style={{ ...labelStyle, flexShrink: 0 }}>Layers</span>}
         <div className="wd-noscroll" style={{ display: "flex", gap: 6, flexWrap: "nowrap", flex: 1, minWidth: 0, overflowX: "auto" }}>
           {LAYER_DEFS.map((l) => {
@@ -377,23 +372,30 @@ export default function WindDownStudio() {
                             return (
                               <td key={m} ref={cell.current ? nowCellRef : undefined} style={{ padding: 0, background: bc.tint, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
                                 <div className="wd-cell" style={{
-                                  position: "relative", minHeight: 48, padding: "5px 6px 14px",
+                                  position: "relative", minHeight: 44, padding: "4px 6px 6px",
                                   opacity: cell.retired ? 0.72 : cell.finished ? 0.5 : 1,
                                   boxShadow: cell.current ? `inset 0 0 0 2px ${R.accent}` : undefined,
                                   display: "flex", flexDirection: "column", gap: 2,
                                 }}>
-                                  <span aria-hidden title={`Week of ${MONTHS[m]} ${awiDay(AWI(year, m, wk))}`} style={{ position: "absolute", bottom: 3, left: 5, fontSize: 9, fontWeight: 600, color: R.inkFaint, lineHeight: 1, fontVariantNumeric: "tabular-nums", opacity: 0.85 }}>{awiDay(AWI(year, m, wk))}</span>
-                                  {cell.finished && <span aria-hidden title="This week is behind you" style={{ position: "absolute", bottom: 3, right: 4, fontSize: 10, fontWeight: 800, color: R.inkFaint, lineHeight: 1, zIndex: 1 }}>✓</span>}
-                                  {cell.current && <span title="This week" style={{ position: "absolute", bottom: 3, right: 4, fontSize: 8, fontWeight: 800, letterSpacing: "0.05em", color: "#fff", background: R.accent, padding: "1px 5px", borderRadius: 999, lineHeight: 1.3, zIndex: 1 }}>NOW</span>}
+                                  {/* The week's start date (its Monday), at the top of the box. */}
+                                  <span title={`Week of ${MONTHS[m]} ${awiDay(AWI(year, m, wk))}`} style={{ fontSize: 9.5, fontWeight: 600, color: R.inkFaint, lineHeight: 1.2, fontVariantNumeric: "tabular-nums", paddingRight: 16 }}>{awiDay(AWI(year, m, wk))}</span>
+                                  {/* A week already behind you is crossed out corner to corner. */}
+                                  {cell.finished && (
+                                    <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 1 }}>
+                                      <line x1="0" y1="0" x2="100" y2="100" stroke={R.inkSoft} strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+                                      <line x1="100" y1="0" x2="0" y2="100" stroke={R.inkSoft} strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+                                    </svg>
+                                  )}
+                                  {cell.current && <span title="This week" style={{ position: "absolute", bottom: 3, right: 4, fontSize: 8, fontWeight: 800, letterSpacing: "0.05em", color: "#fff", background: R.accent, padding: "1px 5px", borderRadius: 999, lineHeight: 1.3, zIndex: 1 }}>TODAY</span>}
                                   <button className="wd-add" title="Add an item to this week" aria-label="Add an item to this week" onClick={() => openCreate(year, m, wk)}
                                     style={{ position: "absolute", top: 2, right: 2, display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, borderRadius: 4, border: `1px solid ${R.line}`, background: R.card2, color: R.inkSoft, cursor: "pointer", padding: 0, zIndex: 1 }}><Plus size={10} /></button>
                                   {cell.markers.map((mk, i) => {
                                     if (mk.itemId) {
                                       const it = items.find((x) => x.id === mk.itemId);
-                                      return <Line key={mk.key} mk={mk} inset={i === 0} onClick={it ? () => openEdit(it) : undefined} />;
+                                      return <Line key={mk.key} mk={mk} inset={false} onClick={it ? () => openEdit(it) : undefined} />;
                                     }
-                                    if (mk.key === "primary") return <Line key={mk.key} mk={mk} inset={i === 0} onClick={() => openCreate(year, m, wk, { label: mk.label, energy: mk.energy as EnergyState })} />;
-                                    return <Line key={mk.key} mk={mk} inset={i === 0} />;
+                                    if (mk.key === "primary") return <Line key={mk.key} mk={mk} inset={false} onClick={() => openCreate(year, m, wk, { label: mk.label, energy: mk.energy as EnergyState })} />;
+                                    return <Line key={mk.key} mk={mk} inset={false} />;
                                   })}
                                 </div>
                               </td>
@@ -689,31 +691,3 @@ function tdLabel(r: typeof R): React.CSSProperties { return { padding: "6px 8px"
 // (so it works on touch screens); Escape or a click outside closes it. The
 // popover anchors to the nearest positioned ancestor (the header row), so it
 // spans from the row's left edge and never runs off a narrow screen.
-function InfoTip({ label, children }: { label: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [open]);
-  return (
-    <span ref={ref} style={{ display: "inline-flex" }}>
-      <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen((v) => !v)} style={{
-        display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, borderRadius: 999,
-        border: `1px solid ${open ? R.accent : R.line}`, background: open ? `color-mix(in oklab, ${R.accent} 12%, ${R.card})` : R.card,
-        color: open ? R.accentInk : R.inkSoft, cursor: "pointer", padding: 0,
-      }}><Info size={15} /></button>
-      {open && (
-        <span role="tooltip" style={{
-          position: "absolute", top: "calc(100% + 8px)", left: 0, zIndex: 20, width: "min(440px, 100%)",
-          padding: "11px 13px", borderRadius: 12, background: R.card2, border: `1px solid ${R.line}`,
-          boxShadow: "0 8px 24px rgba(26,38,32,0.14)", fontSize: 12.5, lineHeight: 1.5, color: R.inkSoft,
-        }}>{children}</span>
-      )}
-    </span>
-  );
-}

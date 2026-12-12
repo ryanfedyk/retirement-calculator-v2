@@ -18,6 +18,8 @@ import {
 } from "@/lib/windDown/model";
 
 const LIFE_COLOR = R.plum;
+/** Neutral ground for weeks already behind you, a step quieter than the card. */
+const PAST_BG = `color-mix(in oklab, ${R.ground} 65%, ${R.card})`;
 const uid = () => (globalThis.crypto?.randomUUID?.() ?? `id${Date.now()}${Math.floor(Math.random() * 1e4)}`);
 const seasonForYear = (seasons: Season[], year: number) => seasons.find((s) => year >= s.startYear && year < s.endYear);
 const clampToYears = (ami: number, years: number[]) => AMI(Math.min(Math.max(amiYear(ami), years[0]), years[years.length - 1]), amiMonth(ami));
@@ -370,23 +372,32 @@ export default function WindDownStudio() {
                             const cell = computeCell(ctx, st, layers, year, m, wk, extra);
                             const bc = markerColors(cell.base);
                             return (
-                              <td key={m} ref={cell.current ? nowCellRef : undefined} style={{ padding: 0, background: bc.tint, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top" }}>
+                              <td key={m} ref={cell.current ? nowCellRef : undefined} style={{
+                                padding: 0, borderRight: `1px solid ${R.lineSoft}`, verticalAlign: "top",
+                                // Past weeks drop their colour for a neutral ground; a thin muted
+                                // edge in the week's energy colour keeps a hint of what it was.
+                                background: cell.finished ? PAST_BG : bc.tint,
+                                boxShadow: cell.finished ? `inset 2px 0 0 color-mix(in oklab, ${bc.mark} 30%, transparent)` : undefined,
+                              }}>
                                 <div className="wd-cell" style={{
                                   position: "relative", minHeight: 44, padding: "4px 6px 6px",
-                                  opacity: cell.retired ? 0.72 : cell.finished ? 0.5 : 1,
+                                  opacity: cell.retired ? 0.72 : cell.finished ? 0.55 : 1,
+                                  filter: cell.finished ? "grayscale(1)" : undefined,
                                   boxShadow: cell.current ? `inset 0 0 0 2px ${R.accent}` : undefined,
                                   display: "flex", flexDirection: "column", gap: 2,
                                 }}>
                                   {/* The week's start date (its Monday), at the top of the box. */}
-                                  <span title={`Week of ${MONTHS[m]} ${awiDay(AWI(year, m, wk))}`} style={{ fontSize: 9.5, fontWeight: 600, color: R.inkFaint, lineHeight: 1.2, fontVariantNumeric: "tabular-nums", paddingRight: 16 }}>{awiDay(AWI(year, m, wk))}</span>
+                                  <span style={{ display: "flex", alignItems: "center", gap: 5, paddingRight: 16, lineHeight: 1.2 }}>
+                                    <span title={`Week of ${MONTHS[m]} ${awiDay(AWI(year, m, wk))}`} style={{ fontSize: 9.5, fontWeight: 600, color: cell.current ? R.accentInk : R.inkFaint, fontVariantNumeric: "tabular-nums" }}>{awiDay(AWI(year, m, wk))}</span>
+                                    {cell.current && <span title="This week" style={{ fontSize: 8, fontWeight: 800, letterSpacing: "0.05em", color: "#fff", background: R.accent, padding: "1px 5px", borderRadius: 999, lineHeight: 1.3 }}>TODAY</span>}
+                                  </span>
                                   {/* A week already behind you is crossed out corner to corner. */}
                                   {cell.finished && (
                                     <svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 1 }}>
-                                      <line x1="0" y1="0" x2="100" y2="100" stroke={R.inkSoft} strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
-                                      <line x1="100" y1="0" x2="0" y2="100" stroke={R.inkSoft} strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+                                      <line x1="0" y1="0" x2="100" y2="100" stroke={R.inkFaint} strokeWidth="1" strokeOpacity="0.7" vectorEffect="non-scaling-stroke" />
+                                      <line x1="100" y1="0" x2="0" y2="100" stroke={R.inkFaint} strokeWidth="1" strokeOpacity="0.7" vectorEffect="non-scaling-stroke" />
                                     </svg>
                                   )}
-                                  {cell.current && <span title="This week" style={{ position: "absolute", bottom: 3, right: 4, fontSize: 8, fontWeight: 800, letterSpacing: "0.05em", color: "#fff", background: R.accent, padding: "1px 5px", borderRadius: 999, lineHeight: 1.3, zIndex: 1 }}>TODAY</span>}
                                   <button className="wd-add" title="Add an item to this week" aria-label="Add an item to this week" onClick={() => openCreate(year, m, wk)}
                                     style={{ position: "absolute", top: 2, right: 2, display: "inline-flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, borderRadius: 4, border: `1px solid ${R.line}`, background: R.card2, color: R.inkSoft, cursor: "pointer", padding: 0, zIndex: 1 }}><Plus size={10} /></button>
                                   {cell.markers.map((mk, i) => {

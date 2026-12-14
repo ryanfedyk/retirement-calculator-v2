@@ -155,27 +155,37 @@ function metricList(ms: DigestMetric[]): string {
 const energySwatch = (energy: string) => `<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${ENERGY_COLOR[energy] ?? RETIRED_COLOR};vertical-align:middle"></span>`;
 const miniLabel = (t: string) => `<div style="font:700 10px/1 ${SANS};letter-spacing:.12em;text-transform:uppercase;color:${INK_SOFT}">${esc(t)}</div>`;
 
-/** The next 12 weeks as a row of energy-coloured blocks, this week outlined,
- *  with the month written under the first week of each month. */
+/** Group consecutive items into labelled spans (e.g. the weeks of each month). */
+function spans<T>(items: T[], key: (t: T) => string): { key: string; n: number }[] {
+  const out: { key: string; n: number }[] = [];
+  for (const it of items) { const k = key(it); const last = out[out.length - 1]; if (last && last.key === k) last.n++; else out.push({ key: k, n: 1 }); }
+  return out;
+}
+/** A row of centred labels, each spanning its group with a thin bracket line above. */
+const spanRow = (groups: { label: string; n: number }[]) => `<tr>${groups.map((g) => `
+      <td colspan="${g.n}" style="padding:6px 1px 0;vertical-align:top">
+        <div style="border-top:1px solid ${INK_FAINT};padding-top:4px;text-align:${g.n < 3 ? "left" : "center"};font:600 10px/1.2 ${SANS};color:${INK_SOFT};white-space:nowrap;overflow:visible">${esc(g.label)}</div>
+      </td>`).join("")}</tr>`;
+
+/** The next 12 weeks as a row of energy-coloured blocks, each showing the date
+ *  its week starts. "This week" sits above the current block, and each month's
+ *  name is centred under all of its weeks, so the strip reads unambiguously. */
 function weekStrip(weeks: BriefWeek[]): string {
   const w = (100 / weeks.length).toFixed(2);
-  const blocks = weeks.map((wk) => `<td width="${w}%" style="padding:0 1px"><div title="${esc(wk.label)}" style="height:${wk.current ? 22 : 26}px;border-radius:4px;background:${ENERGY_COLOR[wk.energy] ?? RETIRED_COLOR};${wk.current ? `border:2px solid ${INK};` : ""}"></div></td>`).join("");
-  // "Now" under this week; month names under each month's first week, skipping one that would sit right beside "Now".
-  const months = weeks.map((wk, i) => `<td width="${w}%" style="padding:5px 1px 0;font:600 10px/1 ${SANS};color:${wk.current ? INK : INK_SOFT};white-space:nowrap;overflow:visible">${wk.current ? "Now" : wk.month && !weeks[i - 1]?.current ? esc(wk.month) : ""}</td>`).join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>${blocks}</tr><tr>${months}</tr></table>`;
+  const marker = weeks.map((wk) => `<td width="${w}%" style="padding:0 1px 4px;font:700 9px/1 ${SANS};letter-spacing:.06em;text-transform:uppercase;color:${INK};white-space:nowrap;overflow:visible">${wk.current ? "This week" : ""}</td>`).join("");
+  const blocks = weeks.map((wk) => `<td width="${w}%" style="padding:0 1px"><div title="${esc(wk.label)}" style="height:${wk.current ? 22 : 26}px;border-radius:4px;background:${ENERGY_COLOR[wk.energy] ?? RETIRED_COLOR};${wk.current ? `border:2px solid ${INK};` : ""}text-align:center;font:700 10px/${wk.current ? 22 : 26}px ${SANS};color:#ffffff">${wk.day}</div></td>`).join("");
+  const months = spans(weeks, (wk) => wk.monthName).map((g) => ({ label: g.key, n: g.n }));
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>${marker}</tr><tr>${blocks}</tr>${spanRow(months)}</table>`;
 }
 
 /** The road from this month to the exit, one thin block per month, with each
- *  year written under its January. */
+ *  year's label centred under its months (short form when a year has only a
+ *  month or two on the road). */
 function roadStrip(road: BriefMonth[]): string {
   const w = (100 / road.length).toFixed(2);
-  const blocks = road.map((m) => `<td width="${w}%" style="padding:0 1px"><div style="height:14px;border-radius:2px;background:${ENERGY_COLOR[m.energy]}"></div></td>`).join("");
-  const labels = road.map((m, i) => {
-    // Year labels sit under each January, but not so close to "Now"/"Exit" that they collide.
-    const t = i === 0 ? "Now" : i === road.length - 1 ? "Exit" : m.month === "Jan" && i >= 3 && i <= road.length - 4 ? String(m.year) : "";
-    return `<td width="${w}%" style="padding:5px 0 0;font:600 10px/1 ${SANS};color:${INK_SOFT};white-space:nowrap;overflow:visible${i === road.length - 1 ? ";text-align:right" : ""}">${t}</td>`;
-  }).join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>${blocks}</tr><tr>${labels}</tr></table>`;
+  const blocks = road.map((m) => `<td width="${w}%" style="padding:0 1px"><div title="${esc(`${m.month} ${m.year}`)}" style="height:14px;border-radius:2px;background:${ENERGY_COLOR[m.energy]}"></div></td>`).join("");
+  const years = spans(road, (m) => String(m.year)).map((g) => ({ label: g.n >= 3 ? g.key : `’${g.key.slice(2)}`, n: g.n }));
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>${blocks}</tr>${spanRow(years)}</table>`;
 }
 
 const legend = () => `<div style="margin-top:10px;font:400 11.5px/1.8 ${SANS};color:${INK_SOFT}">${["protected", "coast", "flow", "friction"].map((e) => `<span style="white-space:nowrap;margin-right:12px">${energySwatch(e)}&nbsp;${ENERGY_LABEL[e]}</span>`).join("")}</div>`;

@@ -31,7 +31,7 @@ export type BriefEventKind = "team" | "manager" | "leave" | "relief" | "exit" | 
 export interface BriefEvent { kind: BriefEventKind; label: string; weeksAway: number; when: string }
 export interface BriefLast { topic: string; label: string; when: string; weeksAway: number; thisWeek: boolean }
 /** One week of the near-term strip. `month` is set on the first week shown of each month. */
-export interface BriefWeek { energy: EnergyState | "retired"; month: string | null; current: boolean; label: string }
+export interface BriefWeek { energy: EnergyState | "retired"; month: string | null; current: boolean; label: string; monthName: string; day: number }
 /** One month of the road to the exit, coloured by the energy most of its working weeks carry. */
 export interface BriefMonth { month: string; year: number; energy: EnergyState }
 export interface WindDownBrief {
@@ -155,7 +155,7 @@ export function buildWindDownBrief(opts: {
     const c = cellAt(w);
     const firstOfMonth = w === nowW || awiWk(w) === 1;
     const label = c.markers.find((mk) => mk.energy !== "life" && mk.energy !== "note")?.label ?? c.markers[0]?.label ?? "";
-    nextWeeks.push({ energy: c.retired ? "retired" : c.base, month: firstOfMonth ? MONTHS[awiMonth(w)] : null, current: w === nowW, label });
+    nextWeeks.push({ energy: c.retired ? "retired" : c.base, month: firstOfMonth ? MONTHS[awiMonth(w)] : null, current: w === nowW, label, monthName: MONTHS[awiMonth(w)], day: weekStartDate(w).getDate() });
   }
 
   // The road to the exit, month by month: each month takes the energy most of

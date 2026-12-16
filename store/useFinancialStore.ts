@@ -13,6 +13,7 @@ import {
 } from "@/config/sharedConfig";
 import type { DigestPrefs } from "@/lib/digest/schedule";
 import { DEFAULT_WIND_DOWN, migrateWindDown, type WindDownState } from "@/lib/windDown/model";
+import { migratePlans, suggestPlanName, type SavedWindDownPlan } from "@/lib/windDown/plans";
 
 const DEFAULT_DIGEST_PREFS: DigestPrefs = { optIn: false, hour: 7, tz: "", email: "" };
 
@@ -88,6 +89,10 @@ export interface HorizonState {
   digestPrefs: DigestPrefs;
   /** Wind-Down Studio: the editable energy-map choices + cell overrides (synced). */
   windDown: WindDownState;
+  /** Named, saved copies of Wind-Down plans to switch between and compare (synced). */
+  windDownPlans: SavedWindDownPlan[];
+  /** The saved plan the working copy was last loaded from or saved to (null = unsaved). */
+  windDownPlanId: string | null;
 }
 
 interface FinancialStore extends HorizonState {
@@ -174,6 +179,13 @@ interface FinancialStore extends HorizonState {
   setWindDown: (next: WindDownState) => void;
   /** Reset the Wind-Down Studio to defaults. */
   resetWindDown: () => void;
+  /** Save the working Wind-Down plan: as a new named plan when `asNew` (or nothing
+   *  is loaded), otherwise over the plan it came from. Returns the plan's id. */
+  saveWindDownPlan: (opts?: { name?: string; asNew?: boolean }) => string;
+  /** Load a saved plan into the Studio (keeps the current layer toggles). */
+  loadWindDownPlan: (id: string) => void;
+  renameWindDownPlan: (id: string, name: string) => void;
+  deleteWindDownPlan: (id: string) => void;
 }
 
 /** Union two history series by point id (monthly points share one id per month;
@@ -309,7 +321,7 @@ export function configFromBaseline(baseline: Baseline, profile: UserProfile): Si
 
 export const useFinancialStore = create<FinancialStore>()(
   persist(
-    (set) => {
+    (set, get) => {
       const seed = makeDefaultScenarios(DEFAULT_SIM_CONFIG);
       return {
       profile:   DEFAULT_PROFILE,
@@ -322,6 +334,8 @@ export const useFinancialStore = create<FinancialStore>()(
       planHistory: [],
       digestPrefs: { ...DEFAULT_DIGEST_PREFS },
       windDown: { ...DEFAULT_WIND_DOWN },
+      windDownPlans: [],
+      windDownPlanId: null,
       livePrice: 0,
 
       updateProfile: (updates) =>
@@ -655,6 +669,34 @@ export const useFinancialStore = create<FinancialStore>()(
       setWindDown: (next) => set(() => ({ windDown: next })),
       resetWindDown: () => set(() => ({ windDown: { ...DEFAULT_WIND_DOWN } })),
 
+      saveWindDownPlan: (opts = {}) => {
+        const s = get();
+        const plans = s.windDownPlans ?? [];
+        const target = !opts.asNew && s.windDownPlanId ? plans.find((p) => p.id === s.windDownPlanId) : undefined;
+        const state = structuredClone(s.windDown);
+        if (target) {
+          const name = opts.name?.trim() || target.name;
+          set({ windDownPlans: plans.map((p) => (p.id === target.id ? { ...p, name, state, savedAt: Date.now() } : p)) });
+          return target.id;
+        }
+        const id = globalThis.crypto?.randomUUID?.() ?? `plan-${Date.now()}`;
+        const name = opts.name?.trim() || suggestPlanName(s.windDown, plans);
+        set({ windDownPlans: [...plans, { id, name, savedAt: Date.now(), state }], windDownPlanId: id });
+        return id;
+      },
+      loadWindDownPlan: (id) => set((s) => {
+        const plan = (s.windDownPlans ?? []).find((p) => p.id === id);
+        if (!plan) return {};
+        return { windDown: { ...structuredClone(plan.state), layers: s.windDown.layers }, windDownPlanId: id };
+      }),
+      renameWindDownPlan: (id, name) => set((s) => ({
+        windDownPlans: (s.windDownPlans ?? []).map((p) => (p.id === id && name.trim() ? { ...p, name: name.trim() } : p)),
+      })),
+      deleteWindDownPlan: (id) => set((s) => ({
+        windDownPlans: (s.windDownPlans ?? []).filter((p) => p.id !== id),
+        windDownPlanId: s.windDownPlanId === id ? null : s.windDownPlanId,
+      })),
+
       hydrate: (state) =>
         set((s) => {
           const profile = state.profile ?? s.profile;
@@ -684,7 +726,9 @@ export const useFinancialStore = create<FinancialStore>()(
           const planHistory = mergeHistory(state.planHistory ?? [], s.planHistory ?? []);
           const digestPrefs = { ...DEFAULT_DIGEST_PREFS, ...s.digestPrefs, ...state.digestPrefs };
           const windDown = state.windDown ? (migrateWindDown(state.windDown) ?? { ...DEFAULT_WIND_DOWN }) : s.windDown;
-          return { profile, snapshot: state.snapshot ?? s.snapshot, baseline, scenarios, activeScenarioId, primaryScenarioId, planHistory, digestPrefs, windDown, config };
+          const windDownPlans = state.windDownPlans ? migratePlans(state.windDownPlans) : s.windDownPlans;
+          const windDownPlanId = state.windDownPlanId !== undefined ? state.windDownPlanId : s.windDownPlanId;
+          return { profile, snapshot: state.snapshot ?? s.snapshot, baseline, scenarios, activeScenarioId, primaryScenarioId, planHistory, digestPrefs, windDown, windDownPlans, windDownPlanId, config };
         }),
       };
     },
@@ -696,6 +740,7 @@ export const useFinancialStore = create<FinancialStore>()(
         profile: s.profile, snapshot: s.snapshot, baseline: s.baseline, config: s.config,
         scenarios: s.scenarios, activeScenarioId: s.activeScenarioId, primaryScenarioId: s.primaryScenarioId,
         planHistory: s.planHistory, digestPrefs: s.digestPrefs, windDown: s.windDown,
+        windDownPlans: s.windDownPlans, windDownPlanId: s.windDownPlanId,
       }),
       migrate: (persisted: unknown) => {
         const p = persisted as Partial<HorizonState> & { config?: SimulationConfiguration };

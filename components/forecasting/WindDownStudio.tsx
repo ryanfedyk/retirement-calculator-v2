@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState, useEffect, useRef } from "react";
-import { RotateCcw, Copy, Check, SlidersHorizontal, X, Plus, Trash2 } from "lucide-react";
+import { RotateCcw, Copy, Check, SlidersHorizontal, X, Plus, Trash2, Bookmark } from "lucide-react";
+import { PlansDialog, usePlanStatus } from "./WindDownPlans";
 import { useFinancialStore } from "@/store/useFinancialStore";
 import { useMacroSeasons } from "@/hooks/useMacroSeasons";
 import { useLivePrices } from "@/hooks/useLivePrices";
@@ -98,6 +99,8 @@ export default function WindDownStudio() {
 
   const [copied, setCopied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [plansOpen, setPlansOpen] = useState(false);
+  const planStatus = usePlanStatus();
   const [dialog, setDialog] = useState<DialogState | null>(null);
 
   // Seed the baseline scenario once on a fresh/legacy state so the map is never empty.
@@ -219,6 +222,14 @@ export default function WindDownStudio() {
             <Plus size={14} />Add
           </button>
         )}
+        <button onClick={() => setPlansOpen(true)} aria-label="Saved plans" title={planStatus.current ? `${planStatus.current.name}${planStatus.edited ? " (unsaved changes)" : ""}` : "Save and compare plans"} style={{
+          flexShrink: 0, position: "relative", display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 12px", borderRadius: 10,
+          border: `1px solid ${R.line}`, background: R.card2, color: R.ink, maxWidth: isMobile ? undefined : 220,
+        }}>
+          <Bookmark size={14} />
+          {!isMobile && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{planStatus.current ? planStatus.current.name : "Plans"}</span>}
+          {planStatus.current && planStatus.edited && <span aria-label="Unsaved changes" style={{ width: 7, height: 7, borderRadius: "50%", background: R.clay, flexShrink: 0, ...(isMobile ? { position: "absolute", top: 5, right: 5 } : {}) }} />}
+        </button>
         <button onClick={() => setSettingsOpen((v) => !v)} style={{
           flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 13px", borderRadius: 10,
           border: `1px solid ${R.accent}`, background: settingsOpen ? R.accent : `color-mix(in oklab, ${R.accent} 12%, ${R.card})`, color: settingsOpen ? "#fff" : R.accentInk,
@@ -423,6 +434,7 @@ export default function WindDownStudio() {
         </section>
       </div>
 
+      {plansOpen && <PlansDialog onClose={() => setPlansOpen(false)} />}
       {dialog && (
         <ItemDialog value={dialog} years={ctx.years}
           onChange={(p) => setDialog((d) => (d ? { ...d, ...p } : d))}
@@ -430,7 +442,7 @@ export default function WindDownStudio() {
       )}
 
       {/* On phones, Add is a floating button so it never crowds the layer pills. */}
-      {isMobile && !dialog && (
+      {isMobile && !dialog && !plansOpen && (
         <button onClick={openCreateNow} aria-label="Add an item or note" title="Add an item or note" style={{
           position: "fixed", right: 18, bottom: "calc(18px + env(safe-area-inset-bottom, 0px))", zIndex: 50,
           width: 52, height: 52, borderRadius: 999, border: "none", background: R.accent, color: "#fff", cursor: "pointer",
@@ -604,17 +616,17 @@ function ProgressCard({ done, ahead, mobile }: { done: number; ahead: number; mo
   return (
     <div style={{ ...cardStyle, padding: "12px 14px", borderLeft: `3px solid ${R.accent}`, ...topCardSize(mobile) }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-        <span style={labelStyle}>Weeks done</span>
-        <span style={{ fontSize: 10, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: R.accentInk }}>{pct}%</span>
+        <span style={labelStyle}>Weeks to go</span>
+        <span style={{ fontSize: 10, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: R.accentInk }} title={`${pct}% of the wind-down is behind you`}>{pct}%</span>
       </div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 4 }}>
-        <span style={{ fontFamily: SERIF, fontSize: 26, fontWeight: 500, color: R.accentInk, fontVariantNumeric: "tabular-nums" }}>{done}</span>
-        <span style={{ fontSize: 11, color: R.inkSoft }}>of {whole}</span>
+        <span style={{ fontFamily: SERIF, fontSize: 26, fontWeight: 500, color: R.accentInk, fontVariantNumeric: "tabular-nums" }}>{ahead}</span>
+        <span style={{ fontSize: 11, color: R.inkSoft }}>weeks</span>
       </div>
       <div style={{ height: 5, borderRadius: 999, background: R.ground2, overflow: "hidden", marginTop: 7 }}>
         <div style={{ width: `${pct}%`, height: "100%", borderRadius: 999, background: R.accent }} />
       </div>
-      <div style={{ fontSize: 11, color: R.inkFaint, marginTop: 5, lineHeight: 1.4 }}>{done === 0 ? "The wind-down hasn't started yet" : `${ahead} still to go`}</div>
+      <div style={{ fontSize: 11, color: R.inkFaint, marginTop: 5, lineHeight: 1.4 }}>{done === 0 ? "Until your exit; the wind-down hasn't started" : `Until your exit · ${done} of ${whole} behind you`}</div>
     </div>
   );
 }

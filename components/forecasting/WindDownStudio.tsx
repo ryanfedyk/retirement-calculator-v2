@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { RotateCcw, Copy, Check, SlidersHorizontal, X, Plus, Trash2, Bookmark } from "lucide-react";
-import { PlansDialog, usePlanStatus } from "./WindDownPlans";
+import { PlansDialog, useActiveScenarioName } from "./WindDownPlans";
 import { useFinancialStore } from "@/store/useFinancialStore";
 import { useMacroSeasons } from "@/hooks/useMacroSeasons";
 import { useLivePrices } from "@/hooks/useLivePrices";
@@ -55,7 +55,10 @@ export default function WindDownStudio() {
   const nowYear  = new Date().getFullYear();
   const nowAWI   = useMemo(() => currentAWI(), []);
   const exitYear = config.career_path.exit_year;
-  const ctx    = useMemo(() => buildContext(exitYear, st, nowYear, nowAWI), [exitYear, st, nowYear, nowAWI]);
+  // The wind-down ends on this scenario's "Leave work" date.
+  const exitMonth = config.career_path.exit_month ?? 0;
+  const updateCareerPath = useFinancialStore((s) => s.updateCareerPath);
+  const ctx    = useMemo(() => buildContext(exitYear, st, nowYear, nowAWI, exitMonth), [exitYear, st, nowYear, nowAWI, exitMonth]);
   const layers: WindDownLayers = st.layers ?? DEFAULT_LAYERS;
   const items: CustomItem[] = st.items ?? [];
   const stats  = useMemo(() => computeStats(ctx, st, layers), [ctx, st, layers]);
@@ -100,7 +103,7 @@ export default function WindDownStudio() {
   const [copied, setCopied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [plansOpen, setPlansOpen] = useState(false);
-  const planStatus = usePlanStatus();
+  const scenarioName = useActiveScenarioName();
   const [dialog, setDialog] = useState<DialogState | null>(null);
 
   // Seed the baseline scenario once on a fresh/legacy state so the map is never empty.
@@ -222,13 +225,12 @@ export default function WindDownStudio() {
             <Plus size={14} />Add
           </button>
         )}
-        <button onClick={() => setPlansOpen(true)} aria-label="Saved plans" title={planStatus.current ? `${planStatus.current.name}${planStatus.edited ? " (unsaved changes)" : ""}` : "Save and compare plans"} style={{
+        <button onClick={() => setPlansOpen(true)} aria-label="Scenarios" title={`Showing "${scenarioName}" · switch, make a variation, or compare`} style={{
           flexShrink: 0, position: "relative", display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 12px", borderRadius: 10,
           border: `1px solid ${R.line}`, background: R.card2, color: R.ink, maxWidth: isMobile ? undefined : 220,
         }}>
           <Bookmark size={14} />
-          {!isMobile && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{planStatus.current ? planStatus.current.name : "Plans"}</span>}
-          {planStatus.current && planStatus.edited && <span aria-label="Unsaved changes" style={{ width: 7, height: 7, borderRadius: "50%", background: R.clay, flexShrink: 0, ...(isMobile ? { position: "absolute", top: 5, right: 5 } : {}) }} />}
+          {!isMobile && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{scenarioName}</span>}
         </button>
         <button onClick={() => setSettingsOpen((v) => !v)} style={{
           flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 7, cursor: "pointer", fontSize: 12.5, fontWeight: 700, padding: "7px 13px", borderRadius: 10,
@@ -304,9 +306,10 @@ export default function WindDownStudio() {
                     <span style={{ fontSize: 11, fontWeight: 600, color: R.ink, fontVariantNumeric: "tabular-nums" }}>{formatAMI(ctx.exitAMI)}</span>
                   </div>
                   <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                    <Select value={String(amiMonth(ctx.exitAMI))} onChange={(v) => patch({ exitAMI: AMI(ctx.exitYear, parseInt(v, 10)) })} options={MONTHS.map((mo, i) => ({ value: String(i), label: mo }))} />
+                    <Select value={String(amiMonth(ctx.exitAMI))} onChange={(v) => updateCareerPath({ exit_month: parseInt(v, 10) })} options={MONTHS.map((mo, i) => ({ value: String(i), label: mo }))} />
                     <span style={{ fontSize: 12, color: R.inkSoft, fontVariantNumeric: "tabular-nums" }}>{ctx.exitYear}</span>
                   </div>
+                  <Help>This is the scenario&apos;s Leave work date, so changing it here also changes the financial projection.</Help>
                   <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 11.5, color: R.inkSoft, cursor: "pointer" }}>
                     <input type="checkbox" checked={st.ltd} onChange={(e) => patch({ ltd: e.target.checked })} style={{ width: 14, height: 14, accentColor: R.accent }} />End on an LTD taper (65%) instead of a hard stop
                   </label>
@@ -434,7 +437,7 @@ export default function WindDownStudio() {
         </section>
       </div>
 
-      {plansOpen && <PlansDialog onClose={() => setPlansOpen(false)} />}
+      {plansOpen && <PlansDialog onClose={() => setPlansOpen(false)} snapshot={enrichedSnapshot} liveGoogPrice={liveGoogPrice} />}
       {dialog && (
         <ItemDialog value={dialog} years={ctx.years}
           onChange={(p) => setDialog((d) => (d ? { ...d, ...p } : d))}

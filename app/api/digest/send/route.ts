@@ -74,7 +74,7 @@ export async function POST(req: Request) {
     try {
       const plan = selectPrimaryPlan(data);
       if (!plan) { results.push({ uid: doc.id, status: "skipped (no plan)" }); continue; }
-      const { config, snapshot } = plan;
+      const { config, snapshot, windDown: planWindDown } = plan;
 
       const concSym = config.use_equity_comp ? (config.concentrated_symbol ?? "").toUpperCase() : "";
       const symbols = [concSym, ...(snapshot.other_investments ?? []).map((i) => (i.symbol ?? "").toUpperCase()), ...MARKET_INDICES.map((ix) => ix.symbol)].filter(Boolean);
@@ -91,7 +91,7 @@ export async function POST(req: Request) {
         profile: { displayName }, config, snapshot, quotes,
         liveConcentratedPrice: live, now, previous: sendState?.lastMetrics, marketTrend,
         // The Wind-Down Studio plan + kids, for the personal "this week / coming up" facts.
-        windDown: data.windDown, children: data.profile?.children ?? null,
+        windDown: planWindDown, children: data.profile?.children ?? null,
       });
       // Gemini writes the lede + the market outlook; keep the deterministic ones
       // if it's unavailable.

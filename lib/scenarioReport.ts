@@ -18,6 +18,11 @@ import {
   type TrajectoryPoint,
 } from "@/engine/calculator";
 import { runMonteCarlo, findMonteCarloFiYears } from "@/engine/montecarlo";
+import {
+  buildContext, computeCell, currentAWI, weekStartDate, awiYear, awiMonth, awiWk, AWI, weeksInMonth,
+  migrateWindDown, formatAMI, ENERGY_META, MONTHS, type WindDownState,
+} from "@/lib/windDown/model";
+import { summarizePlan } from "@/lib/windDown/plans";
 import { estimateMonthlySocialSecurity } from "@/engine/social_security";
 
 const usd = (n: number) =>
@@ -45,6 +50,8 @@ export interface ScenarioReportInput {
   monteCarloRuns?: number;
   /** ISO date string for the report header (the engine forbids Date.now()). */
   generatedAt?: string;
+  /** This scenario's Wind-Down Studio plan, for the week-by-week wind-down section. */
+  windDown?: WindDownState | null;
 }
 
 export function buildScenarioReport(input: ScenarioReportInput): string {
@@ -431,13 +438,13 @@ export function buildScenarioReport(input: ScenarioReportInput): string {
   }
   p();
 
-  // Trajectory sample — every 5 years.
-  p(`### Net-worth trajectory (5-year samples, today's dollars)`);
+  // Trajectory — every year (the report is downloaded, so it isn't size-limited).
+  p(`### Net-worth trajectory (yearly, today's dollars)`);
   p();
   p(`| Year | Age | Phase | Net worth | Spendable | FI number | Independent? |`);
   p(`|---|--:|---|--:|--:|--:|:--:|`);
   for (const ptn of trajectory) {
-    if (ptn.monthIndex % 60 !== 0) continue;
+    if (ptn.monthIndex % 12 !== 0) continue;
     const yr = Number((ptn.date.match(/\d{4}/) || [])[0]);
     p(
       `| ${ptn.date} | ${yr - birthYear} | ${ptn.currentPhase} | ${usd0(ptn.totalNetWorth)} | ${usd0(ptn.investableAfterTax)} | ${usd0(ptn.swrTarget)} | ${ptn.isIndependent ? "✓" : "—"} |`,
@@ -532,8 +539,58 @@ export function buildScenarioReport(input: ScenarioReportInput): string {
     p();
   }
 
-  // ── 13. Known simplifications ─────────────────────────────────────────────────
-  p(`## 13. Known simplifications (worth scrutinizing)`);
+  // ── 13. Wind-down plan ────────────────────────────────────────────────────────
+  const wd = input.windDown ? migrateWindDown(input.windDown) : null;
+  if (wd) {
+    const now = input.generatedAt ? new Date(input.generatedAt) : new Date(0);
+    const exitMonth = cp.exit_month ?? 0;
+    const nowW = currentAWI(now);
+    const ctx = buildContext(cp.exit_year, wd, now.getFullYear(), nowW, exitMonth);
+    const sum = summarizePlan(wd, cp.exit_year, now, exitMonth);
+    p(`## 13. Wind-down plan (the last stretch of work, week by week)`);
+    p();
+    p(`A planning layer from the Wind-Down Studio: how the remaining working weeks feel, not money. Leave here does **not** change income in the projection above; only the exit date is shared (it is this scenario's leave-work date). Weeks run Monday–Sunday and belong to the month their Monday falls in.`);
+    p();
+    p(`**Energy grades:** ${(["protected", "coast", "flow", "friction"] as const).map((k) => `${ENERGY_META[k].label} (${ENERGY_META[k].short})`).join(" · ")}. A week takes its most demanding graded item.`);
+    p();
+    p(`### Key dates`);
+    p();
+    p(`- **Exit:** ${formatAMI(ctx.exitAMI)}${ctx.ltd ? " — ending on a long-term-disability taper (65%) rather than a hard stop" : ""}`);
+    p(`- **Team / role change:** ${formatAMI(wd.switchAMI)}`);
+    p(`- **Manager transition:** ${formatAMI(wd.managerAMI)}`);
+    p(`- **Medical leave:** ${wd.leaveStartAMI >= 0 ? `${formatAMI(wd.leaveStartAMI)} for ${wd.leaveMonths} months` : "none planned"}`);
+    p(`- **Relief leave:** ${wd.reliefStartAMI >= 0 ? `${formatAMI(wd.reliefStartAMI)} for 3 months` : "none planned"}`);
+    p();
+    p(`### From this week to the exit`);
+    p();
+    p(`| Working weeks left | Protected | Coast | Engaged flow | Friction |`);
+    p(`|--:|--:|--:|--:|--:|`);
+    p(`| ${sum.workingWeeksLeft} | ${sum.ahead.protected} | ${sum.ahead.coast} | ${sum.ahead.flow} | ${sum.ahead.friction} |`);
+    p();
+    if (wd.items.length) {
+      p(`### Items added by hand`);
+      p();
+      p(`| Item | From (week of) | To (week of) | Grade |`);
+      p(`|---|---|---|---|`);
+      const wk = (w: number) => weekStartDate(w).toISOString().slice(0, 10);
+      for (const it of wd.items) p(`| ${it.label} | ${wk(Math.min(it.startAWI, it.endAWI))} | ${wk(Math.max(it.startAWI, it.endAWI))} | ${it.energy ? ENERGY_META[it.energy].short : "note (no grade)"} |`);
+      p();
+    }
+    p(`### Week by week`);
+    p();
+    p(`| Week of | Energy | What's on |`);
+    p(`|---|---|---|`);
+    const exitW = AWI(Math.floor(ctx.exitAMI / 12), ctx.exitAMI % 12, weeksInMonth(Math.floor(ctx.exitAMI / 12), ctx.exitAMI % 12));
+    for (let w = nowW; w <= exitW; w++) {
+      const cell = computeCell(ctx, wd, wd.layers, awiYear(w), awiMonth(w), awiWk(w));
+      const what = [...new Set(cell.markers.filter((m) => m.energy !== "life").map((m) => m.label))].join("; ");
+      p(`| ${MONTHS[awiMonth(w)]} ${weekStartDate(w).getDate()}, ${awiYear(w)}${w === nowW ? " (this week)" : ""} | ${ENERGY_META[cell.base].short} | ${what} |`);
+    }
+    p();
+  }
+
+  // ── 14. Known simplifications ─────────────────────────────────────────────────
+  p(`## ${wd ? 14 : 13}. Known simplifications (worth scrutinizing)`);
   p();
   p(`- Social Security estimated from current salary as a proxy for the 35-year indexed average (override available).`);
   p(`- Tax brackets & contribution limits held constant in **real** dollars (assumed to track inflation), not frozen at nominal values.`);

@@ -1,10 +1,10 @@
 // ── Saved Wind-Down plans ─────────────────────────────────────────────────────
-// The Studio always auto-saves the plan you're editing. On top of that you can
-// keep named copies ("1-leave baseline", "Early team change") and compare them
-// side by side. Pure and server-safe.
+// Each financial scenario now owns its wind-down plan. Named plans saved before
+// that (SavedWindDownPlan) are converted into scenarios on load; this module
+// keeps their shape + migration, and the per-plan summary the compare views use.
 
 import {
-  buildContext, computeStats, currentAWI, migrateWindDown, formatAMI, PRESETS,
+  buildContext, computeStats, currentAWI, migrateWindDown, formatAMI,
   type WindDownState, type EnergyState,
 } from "./model";
 import { buildWindDownBrief, type BriefMonth } from "./brief";
@@ -25,24 +25,6 @@ export function migratePlans(raw: unknown): SavedWindDownPlan[] {
   return out;
 }
 
-/** The parts of a plan that define it. View preferences (layers) and the preset
- *  label don't count, so toggling a layer never marks a plan as edited. */
-const planKey = (s: WindDownState) => JSON.stringify({
-  switchAMI: s.switchAMI, managerAMI: s.managerAMI, leaveStartAMI: s.leaveStartAMI, leaveMonths: s.leaveMonths,
-  reliefStartAMI: s.reliefStartAMI, exitAMI: s.exitAMI, ltd: s.ltd,
-  items: (s.items ?? []).map((it) => [it.label, it.energy ?? null, it.startAWI, it.endAWI]),
-  themes: s.themes ?? {},
-});
-export const samePlan = (a: WindDownState, b: WindDownState) => planKey(a) === planKey(b);
-
-/** A sensible default name for a new saved plan. */
-export function suggestPlanName(state: WindDownState, existing: SavedWindDownPlan[]): string {
-  const base = PRESETS.find((p) => p.key === state.activePreset)?.label ?? "My plan";
-  const taken = new Set(existing.map((p) => p.name));
-  if (!taken.has(base)) return base;
-  for (let i = 2; ; i++) if (!taken.has(`${base} ${i}`)) return `${base} ${i}`;
-}
-
 export interface PlanSummary {
   /** Weeks still ahead (this week included), by energy. */
   ahead: Record<EnergyState, number>;
@@ -54,10 +36,10 @@ export interface PlanSummary {
 }
 
 /** Everything the compare view shows for one plan, from today forward. */
-export function summarizePlan(state: WindDownState, exitYear: number, now: Date = new Date()): PlanSummary {
-  const ctx = buildContext(exitYear, state, now.getFullYear(), currentAWI(now));
+export function summarizePlan(state: WindDownState, exitYear: number, now: Date = new Date(), exitMonth?: number): PlanSummary {
+  const ctx = buildContext(exitYear, state, now.getFullYear(), currentAWI(now), exitMonth);
   const stats = computeStats(ctx, state, state.layers);
-  const brief = buildWindDownBrief({ raw: state, exitYear, now });
+  const brief = buildWindDownBrief({ raw: state, exitYear, now, exitMonth });
   return {
     ahead: stats.counts,
     aheadTotal: stats.total,

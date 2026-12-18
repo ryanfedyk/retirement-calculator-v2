@@ -53,11 +53,13 @@ const LAST_LABEL: Record<string, string> = { promo: "promo season", review: "per
 
 export function buildWindDownBrief(opts: {
   raw: unknown; exitYear: number; now: Date; children?: BriefChild[] | null; lookAheadDays?: number;
+  /** The scenario's "Leave work" month (0–11); the wind-down's exit. */
+  exitMonth?: number;
 }): WindDownBrief | null {
   const st = migrateWindDown(opts.raw);
   if (!st) return null;
   const { now } = opts;
-  const ctx = buildContext(opts.exitYear, st, now.getFullYear());
+  const ctx = buildContext(opts.exitYear, st, now.getFullYear(), undefined, opts.exitMonth);
   const layers = st.layers;
   const nowW = awiOfDate(now);
   const exitW = AWI(amiYear(ctx.exitAMI), amiMonth(ctx.exitAMI), weeksInMonth(amiYear(ctx.exitAMI), amiMonth(ctx.exitAMI)));

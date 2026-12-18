@@ -19,6 +19,7 @@ export default function ScenarioReportModal({ livePrices }: { livePrices: LivePr
   const closeReport = useUIStore((s) => s.closeReport);
   const scenarios = useFinancialStore((s) => s.scenarios);
   const snapshot = useFinancialStore((s) => s.snapshot);
+  const sharedWindDown = useFinancialStore((s) => s.windDown);
   const [copied, setCopied] = useState(false);
   const [report, setReport] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -66,6 +67,7 @@ export default function ScenarioReportModal({ livePrices }: { livePrices: LivePr
         liveGoogPrice: liveGoog,
         includeMonteCarlo: true,
         generatedAt: new Date().toISOString(),
+        windDown: scenario.windDown ?? sharedWindDown,
       });
       if (!cancelled) { setReport(text); setGenerating(false); }
     }, 50);
@@ -123,15 +125,15 @@ export default function ScenarioReportModal({ livePrices }: { livePrices: LivePr
               Export “{scenario!.name}” for an LLM
             </div>
             <div style={{ fontSize: 12, color: C.inkSoft, marginTop: 2 }}>
-              Plain-text plan with the full math — paste it into your AI to double-check the numbers.
+              The full plan (finances, the math, and the week-by-week wind-down). Download it and upload the file to your AI.
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-            <button onClick={download} disabled={generating} style={{ ...btn, opacity: generating ? 0.5 : 1, cursor: generating ? "default" : "pointer" }} title="Download as Markdown">
-              <Download size={14} /> <span className="hidden min-[560px]:inline">Download</span>
+            <button onClick={copy} disabled={generating} style={{ ...btn, opacity: generating ? 0.5 : 1, cursor: generating ? "default" : "pointer" }} title="Copy to clipboard">
+              {copied ? <Check size={14} /> : <Copy size={14} />} <span className="hidden min-[560px]:inline">{copied ? "Copied" : "Copy"}</span>
             </button>
-            <button onClick={copy} disabled={generating} style={{ ...btn, borderColor: C.teal, background: copied ? C.tealWash : C.teal, color: copied ? C.tealDark : "#fff", opacity: generating ? 0.55 : 1, cursor: generating ? "default" : "pointer" }}>
-              {generating ? <Loader2 size={14} className="animate-spin" /> : copied ? <Check size={14} /> : <Copy size={14} />} {generating ? "Generating…" : copied ? "Copied" : "Copy"}
+            <button onClick={download} disabled={generating} style={{ ...btn, borderColor: C.teal, background: C.teal, color: "#fff", opacity: generating ? 0.55 : 1, cursor: generating ? "default" : "pointer" }} title="Download as a Markdown file to upload to your AI">
+              {generating ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} {generating ? "Generating…" : "Download"}
             </button>
             <button onClick={closeReport} aria-label="Close" style={{ width: 34, height: 34, borderRadius: "50%", border: `1px solid ${C.border}`, background: C.bgCard, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
               <X size={17} color={C.inkSoft} />

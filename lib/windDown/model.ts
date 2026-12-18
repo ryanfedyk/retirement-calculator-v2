@@ -205,7 +205,9 @@ export interface WindDownContext {
 
 // `nowAWI` defaults to the first week of `nowYear` (so nothing reads as finished
 // unless the caller passes the real current week); the live UI passes currentAWI().
-export function buildContext(exitYear: number, st: WindDownState, nowYear: number, nowAWI: number = AWI(nowYear, 0, 1)): WindDownContext {
+/** `exitMonth` is the scenario's "Leave work" month (0–11); when given it is the
+ *  wind-down's exit. Without it, the plan's own stored exit month is used. */
+export function buildContext(exitYear: number, st: WindDownState, nowYear: number, nowAWI: number = AWI(nowYear, 0, 1), exitMonth?: number): WindDownContext {
   const safeExit = Number.isFinite(exitYear) && exitYear > nowYear ? exitYear : nowYear + 3;
   // Span the current year through the exit, so "now" (and its already-finished
   // weeks) is always on the map. The window anchors at the current year even for
@@ -215,8 +217,10 @@ export function buildContext(exitYear: number, st: WindDownState, nowYear: numbe
   for (let y = startYear; y <= safeExit; y++) years.push(y);
 
   // Exit month is adjustable within the plan's exit year (default April).
-  const exitMonth = st.exitAMI >= 0 && amiYear(st.exitAMI) === safeExit ? amiMonth(st.exitAMI) : 3;
-  const exitAMI = AMI(safeExit, exitMonth);
+  const month = typeof exitMonth === "number" && exitMonth >= 0 && exitMonth <= 11
+    ? exitMonth
+    : st.exitAMI >= 0 && amiYear(st.exitAMI) === safeExit ? amiMonth(st.exitAMI) : 3;
+  const exitAMI = AMI(safeExit, month);
 
   const primaryActive = st.leaveStartAMI >= 0;
   const months = Math.max(1, st.leaveMonths || 6);

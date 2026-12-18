@@ -367,7 +367,7 @@ export function buildDigest(input: BuildDigestInput): Digest {
   // The Wind-Down Studio plan, if the user has one: this week, what's coming, lasts.
   let windDown: WindDownBrief | null = null;
   try {
-    windDown = input.windDown ? buildWindDownBrief({ raw: input.windDown, exitYear: config.career_path.exit_year, now, children: input.children }) : null;
+    windDown = input.windDown ? buildWindDownBrief({ raw: input.windDown, exitYear: config.career_path.exit_year, exitMonth: config.career_path.exit_month, now, children: input.children }) : null;
   } catch { windDown = null; /* a malformed saved plan must never block the brief */ }
   const detected = [
     ...detectMilestones({

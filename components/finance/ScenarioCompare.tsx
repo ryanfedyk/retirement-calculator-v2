@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from "recharts";
@@ -11,6 +11,9 @@ import { C, SCENARIO_PALETTE as PALETTE } from "@/config/colors";
 import HorizonZoomButton from "./HorizonZoomButton";
 import { type HorizonZoom, horizonCapYear, horizonZoomIn, horizonZoomOut } from "@/lib/horizonZoom";
 import type { LivePrices } from "./FinancialDashboard";
+import { summarizePlan, type PlanSummary } from "@/lib/windDown/plans";
+import { tradeoffs, formatTradeoff, type Tradeoff } from "@/lib/windDown/tradeoff";
+import { DEFAULT_WIND_DOWN, ENERGY_META, type EnergyState } from "@/lib/windDown/model";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const fmtM = (n: number) => `$${(n / 1_000_000).toFixed(2)}M`;
@@ -24,6 +27,7 @@ type Result = {
   points: TrajectoryPoint[];
   fiDate?: string;
   fiIndex: number; // point index of the durable FI crossing (Infinity if never)
+  wd: PlanSummary;  // this scenario's wind-down, from today to its exit
 };
 
 /** Net worth at the end of a given calendar year (year's last simulated month),
@@ -73,6 +77,7 @@ function CompareTooltip({ active, payload, label, results }: {
  */
 export default function ScenarioCompare({ livePrices, hiddenIds }: { livePrices: LivePrices; hiddenIds?: Set<string> }) {
   const { scenarios, snapshot } = useFinancialStore();
+  const sharedWindDown = useFinancialStore((s) => s.windDown);
   const dollarMode = useUIStore((s) => s.dollarMode);
   const liveGoog = livePrices["GOOG"]?.price ?? livePrices["GOOGL"]?.price ?? 0;
   // Horizon zoom, matching the per-scenario charts: focus to age 70 by default,
@@ -100,6 +105,7 @@ export default function ScenarioCompare({ livePrices, hiddenIds }: { livePrices:
       sc.config.market_assumptions.inflation_rate || 0,
     );
     const fi = findIndependencePoint(points);
+    const cp = sc.config.career_path;
     return {
       id: sc.id,
       name: sc.name,
@@ -107,8 +113,9 @@ export default function ScenarioCompare({ livePrices, hiddenIds }: { livePrices:
       points,
       fiDate: fi?.date,
       fiIndex: fi ? points.findIndex((p) => p.date === fi.date) : Infinity,
+      wd: summarizePlan(sc.windDown ?? sharedWindDown ?? DEFAULT_WIND_DOWN, cp.exit_year, new Date(), cp.exit_month ?? 0),
     };
-  }), [scenarios, enriched, liveGoog, dollarMode]);
+  }), [scenarios, enriched, liveGoog, dollarMode, sharedWindDown]);
 
   // All scenarios share birth year + snapshot, so they run the same horizon.
   // Cap the hub chart to the selected age horizon (a chronological prefix, so
@@ -137,8 +144,14 @@ export default function ScenarioCompare({ livePrices, hiddenIds }: { livePrices:
     label: string;
     dir: "max" | "min" | null;
     num: (r: Result, cfg: (typeof scenarios)[number]["config"]) => number;
-    fmt: (r: Result, cfg: (typeof scenarios)[number]["config"]) => string;
+    fmt: (r: Result, cfg: (typeof scenarios)[number]["config"]) => React.ReactNode;
+    section?: string;   // starts a new labelled group of rows
+    hint?: string;
+    color?: EnergyState;
   };
+  // Working weeks vs net worth at 65, against the visible scenario with the fewest weeks.
+  const trade: Record<string, Tradeoff | null> = tradeoffs(visible.map((r) => ({ id: r.id, workingWeeks: r.wd.workingWeeksLeft, netWorth: nwAtYear(r.points, birthYear + 65) })));
+  const tradeRef = visible.find((r) => trade[r.id]?.kind === "reference")?.name;
   const rows: Row[] = [
     {
       label: "Leave work", dir: null,
@@ -180,6 +193,26 @@ export default function ScenarioCompare({ livePrices, hiddenIds }: { livePrices:
       num: (_r, c) => c.spending.monthly_lifestyle,
       fmt: (_r, c) => fmt0(c.spending.monthly_lifestyle),
     },
+    {
+      section: "Wind-down (from today)",
+      label: "The trade", dir: null, hint: tradeRef ? `Extra working weeks vs ${tradeRef}, and what they add by 65` : undefined,
+      num: () => 0,
+      fmt: (r) => <span style={{ fontWeight: 700 }}>{formatTradeoff(trade[r.id] ?? null, tradeRef)}</span>,
+    },
+    {
+      label: "Road to exit", dir: null,
+      num: () => 0,
+      fmt: (r) => (
+        <span title="Each block is a month, coloured by what most of its weeks feel like" style={{ display: "inline-flex", gap: 1, height: 10, width: 120, verticalAlign: "middle" }}>
+          {r.wd.road.map((m, j) => <span key={j} title={`${m.month} ${m.year}`} style={{ flex: 1, borderRadius: 1.5, background: ENERGY_META[m.energy].mark }} />)}
+        </span>
+      ),
+    },
+    { label: "Working weeks left", dir: "min", num: (r) => r.wd.workingWeeksLeft, fmt: (r) => String(r.wd.workingWeeksLeft) },
+    { label: "Protected weeks", dir: "max", color: "protected", num: (r) => r.wd.ahead.protected, fmt: (r) => String(r.wd.ahead.protected) },
+    { label: "Engaged flow weeks", dir: null, color: "flow", num: (r) => r.wd.ahead.flow, fmt: (r) => String(r.wd.ahead.flow) },
+    { label: "Friction weeks", dir: "min", color: "friction", num: (r) => r.wd.ahead.friction, fmt: (r) => String(r.wd.ahead.friction) },
+    { label: "Medical leave", dir: null, num: () => 0, fmt: (r) => r.wd.leave },
   ];
 
   const cfgOf = (id: string) => scenarios.find((s) => s.id === id)!.config;
@@ -255,8 +288,19 @@ export default function ScenarioCompare({ livePrices, hiddenIds }: { livePrices:
             {rows.map((row) => {
               const bestId = bestIdFor(row);
               return (
-                <tr key={row.label}>
-                  <td style={{ ...td, textAlign: "left", color: C.inkMid, fontWeight: 600 }}>{row.label}</td>
+                <Fragment key={row.label}>
+                {row.section && (
+                  <tr>
+                    <td colSpan={visible.length + 1} style={{ ...td, textAlign: "left", paddingTop: 14, color: C.inkFaint, fontSize: 10, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}>{row.section}</td>
+                  </tr>
+                )}
+                <tr>
+                  <td style={{ ...td, textAlign: "left", color: C.inkMid, fontWeight: 600 }} title={row.hint}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      {row.color && <span style={{ width: 8, height: 8, borderRadius: "50%", background: ENERGY_META[row.color].mark }} />}{row.label}
+                    </span>
+                    {row.hint && <div style={{ fontSize: 10, color: C.inkFaint, fontWeight: 500, whiteSpace: "normal", maxWidth: 190 }}>{row.hint}</div>}
+                  </td>
                   {visible.map((r) => {
                     const isBest = bestId === r.id;
                     return (
@@ -266,6 +310,7 @@ export default function ScenarioCompare({ livePrices, hiddenIds }: { livePrices:
                     );
                   })}
                 </tr>
+                </Fragment>
               );
             })}
           </tbody>

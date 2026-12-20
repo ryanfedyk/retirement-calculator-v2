@@ -7,6 +7,7 @@ import { ENERGY_META, MONTHS, DEFAULT_WIND_DOWN, type EnergyState } from "@/lib/
 import { summarizePlan, type PlanSummary } from "@/lib/windDown/plans";
 import { tradeoffs, formatTradeoff, type Tradeoff } from "@/lib/windDown/tradeoff";
 import { R, SERIF } from "./reclaimTheme";
+import CompareInsightsCard from "@/components/finance/CompareInsights";
 
 const label: React.CSSProperties = { fontSize: 10.5, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", color: R.inkFaint };
 const btn = (primary = false): React.CSSProperties => ({
@@ -227,6 +228,11 @@ function CompareTable({ ids, snapshot, liveGoogPrice, activeId, onOpen }: {
   });
 
   return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <CompareInsightsCard
+      scenarioIds={ids} snapshot={snapshot} liveGoogPrice={liveGoogPrice}
+      palette={{ ink: R.ink, inkSoft: R.inkSoft, inkFaint: R.inkFaint, line: R.line, card: R.card, wash: R.card2, accent: R.accent, accentInk: R.accentInk }}
+    />
     <div style={{ overflowX: "auto" }}>
       <table style={{ borderCollapse: "separate", borderSpacing: 0, width: "100%", minWidth: 118 + cols.length * 150 }}>
         <thead>
@@ -265,6 +271,7 @@ function CompareTable({ ids, snapshot, liveGoogPrice, activeId, onOpen }: {
         Net worth is in today&apos;s dollars from each scenario&apos;s own projection. Week counts run from this week to each scenario&apos;s exit.
         Leave is a planning layer here; it doesn&apos;t change income.
       </p>
+    </div>
     </div>
   );
 }

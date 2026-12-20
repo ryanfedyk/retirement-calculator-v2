@@ -14,6 +14,7 @@ import type { LivePrices } from "./FinancialDashboard";
 import { summarizePlan, type PlanSummary } from "@/lib/windDown/plans";
 import { tradeoffs, formatTradeoff, type Tradeoff } from "@/lib/windDown/tradeoff";
 import { DEFAULT_WIND_DOWN, ENERGY_META, type EnergyState } from "@/lib/windDown/model";
+import CompareInsightsCard from "./CompareInsights";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const fmtM = (n: number) => `$${(n / 1_000_000).toFixed(2)}M`;
@@ -315,6 +316,14 @@ export default function ScenarioCompare({ livePrices, hiddenIds }: { livePrices:
             })}
           </tbody>
         </table>
+      </div>
+
+      {/* A plain-language read of the comparison, on demand. */}
+      <div style={{ marginTop: 16 }}>
+        <CompareInsightsCard
+          scenarioIds={visible.map((r) => r.id)} snapshot={enriched} liveGoogPrice={liveGoog}
+          palette={{ ink: C.ink, inkSoft: C.inkSoft, inkFaint: C.inkFaint, line: C.border, card: C.bgCard, wash: C.tealWash, accent: C.teal, accentInk: C.tealDark }}
+        />
       </div>
     </div>
   );

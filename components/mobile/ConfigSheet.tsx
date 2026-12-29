@@ -161,7 +161,8 @@ export default function ConfigSheet({ open, onClose }: { open: boolean; onClose:
           {/* ── Spending & Lifestyle ── */}
           <Section title="Spending & Lifestyle" accent={C.warm} {...sec("spending")}>
             <BaselineLinkBadge section="spending" variant="mobile" />
-            <Field label="Monthly Spend (excl. rent/mortgage & healthcare)"><Num prefix="$" step={250} value={sp.monthly_lifestyle} onChange={v => updateNestedConfig("spending", { monthly_lifestyle: v })} /></Field>
+            <Field label="Monthly Spend (excl. rent/mortgage, healthcare & travel)"><Num prefix="$" step={250} value={sp.monthly_lifestyle} onChange={v => updateNestedConfig("spending", { monthly_lifestyle: v })} /></Field>
+            <Field label="Monthly Travel"><Num prefix="$" step={250} value={sp.travel_monthly ?? 0} onChange={v => updateNestedConfig("spending", { travel_monthly: v })} /></Field>
             <Field label="Monthly Mortgage / Rent Payment"><Num prefix="$" step={100} value={sp.mortgage_payment} onChange={v => updateNestedConfig("spending", { mortgage_payment: v })} /></Field>
             <Field label="Healthcare Premium ($/mo, pre-65)"><Num prefix="$" step={100} value={sp.healthcare_premium} onChange={v => updateNestedConfig("spending", { healthcare_premium: v })} /></Field>
             <Field label="Long-Term Care ($/yr, today's $; 0 = off)"><Num prefix="$" step={5000} value={sp.ltc_annual_cost ?? 0} onChange={v => updateNestedConfig("spending", { ltc_annual_cost: v })} /></Field>

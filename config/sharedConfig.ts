@@ -178,6 +178,16 @@ export const DEFAULT_SIM_CONFIG: SimulationConfiguration = {
     healthcare_premium:       1_000,
     mortgage_payment:         0,
     housing_type:             "mortgage",
+    // Travel: its own monthly budget (today's $), lower once the nest empties,
+    // peaking in the 50s and tapering off through the late 60s.
+    travel_monthly:            2_000,
+    travel_empty_nest_monthly: 1_000,
+    travel_curve:              true,
+    travel_peak_start_age:     50,
+    travel_peak_end_age:       59,
+    travel_peak_pct:           125,
+    travel_taper_end_age:      70,
+    travel_late_pct:           25,
     ltc_annual_cost:          0,    // long-term care off by default; opt in with a cost
     ltc_start_age:            80,
     ltc_years:                3,

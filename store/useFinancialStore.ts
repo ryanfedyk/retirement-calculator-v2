@@ -186,6 +186,8 @@ interface FinancialStore extends HorizonState {
   /** Give every scenario its own wind-down and turn legacy saved plans into
    *  scenarios. Idempotent; runs after loading from storage or the cloud. */
   adoptWindDownPlans: () => void;
+  /** Give plans saved before the travel budget existed the default budget. */
+  seedTravelDefaults: () => void;
 }
 
 /** Union two history series by point id (monthly points share one id per month;
@@ -327,6 +329,30 @@ export function adoptWindDown(p: {
   }
   const active = scenarios.find((x) => x.id === p.activeScenarioId) ?? scenarios[0];
   return { scenarios, windDown: active?.windDown ?? structuredClone(shared) };
+}
+
+/** The travel-budget fields, taken from the defaults. */
+const TRAVEL_DEFAULTS = (() => {
+  const d = DEFAULT_SIM_CONFIG.spending;
+  return {
+    travel_monthly: d.travel_monthly, travel_empty_nest_monthly: d.travel_empty_nest_monthly, travel_curve: d.travel_curve,
+    travel_peak_start_age: d.travel_peak_start_age, travel_peak_end_age: d.travel_peak_end_age, travel_peak_pct: d.travel_peak_pct,
+    travel_taper_end_age: d.travel_taper_end_age, travel_late_pct: d.travel_late_pct,
+  };
+})();
+const withTravel = (sp: SimulationConfiguration["spending"]) => (sp.travel_monthly === undefined ? { ...sp, ...TRAVEL_DEFAULTS } : sp);
+
+/** Plans saved before the travel budget existed get the default budget once
+ *  (it lives in the shared spending baseline, so it flows to linked scenarios).
+ *  A plan that already has a travel_monthly, even 0, is left alone. */
+export function seedTravelBudget<T extends { baseline: Baseline; scenarios: Scenario[]; config: SimulationConfiguration }>(p: T): T {
+  if (p.baseline.spending?.travel_monthly !== undefined && p.scenarios.every((sc) => sc.config.spending.travel_monthly !== undefined)) return p;
+  return {
+    ...p,
+    baseline: { ...p.baseline, spending: withTravel(p.baseline.spending) },
+    scenarios: p.scenarios.map((sc) => ({ ...sc, config: { ...sc.config, spending: withTravel(sc.config.spending) } })),
+    config: { ...p.config, spending: withTravel(p.config.spending) },
+  };
 }
 
 function makeDefaultScenarios(config: SimulationConfiguration): { scenarios: Scenario[]; activeScenarioId: string } {
@@ -704,6 +730,10 @@ export const useFinancialStore = create<FinancialStore>()(
         const next = { ...DEFAULT_WIND_DOWN };
         return { windDown: next, scenarios: s.scenarios.map((sc) => (sc.id === s.activeScenarioId ? { ...sc, windDown: next } : sc)) };
       }),
+      seedTravelDefaults: () => set((s) => {
+        const next = seedTravelBudget({ baseline: s.baseline, scenarios: s.scenarios, config: s.config });
+        return next === s || (next.baseline === s.baseline && next.scenarios === s.scenarios) ? {} : { baseline: next.baseline, scenarios: next.scenarios, config: next.config };
+      }),
       adoptWindDownPlans: () => set((s) => {
         const hasLegacy = (s.windDownPlans ?? []).length > 0;
         if (!hasLegacy && s.scenarios.every((sc) => sc.windDown)) return {};
@@ -742,9 +772,10 @@ export const useFinancialStore = create<FinancialStore>()(
           const sharedWD = state.windDown ? (migrateWindDown(state.windDown) ?? { ...DEFAULT_WIND_DOWN }) : s.windDown;
           // Each scenario owns its wind-down; legacy saved plans become scenarios.
           const adopted = adoptWindDown({ scenarios, activeScenarioId, primaryScenarioId, windDown: sharedWD, windDownPlans: state.windDownPlans ?? s.windDownPlans });
+          const seeded = seedTravelBudget({ baseline, scenarios: adopted.scenarios, config });
           return {
-            profile, snapshot: state.snapshot ?? s.snapshot, baseline, scenarios: adopted.scenarios, activeScenarioId, primaryScenarioId,
-            planHistory, digestPrefs, windDown: adopted.windDown, windDownPlans: [], windDownPlanId: null, config,
+            profile, snapshot: state.snapshot ?? s.snapshot, baseline: seeded.baseline, scenarios: seeded.scenarios, activeScenarioId, primaryScenarioId,
+            planHistory, digestPrefs, windDown: adopted.windDown, windDownPlans: [], windDownPlanId: null, config: seeded.config,
           };
         }),
       };
@@ -754,7 +785,7 @@ export const useFinancialStore = create<FinancialStore>()(
       version: 15,
       storage: createJSONStorage(() => localStorage),
       // Fold the wind-down into scenarios once local data has loaded.
-      onRehydrateStorage: () => (state) => { state?.adoptWindDownPlans(); },
+      onRehydrateStorage: () => (state) => { state?.adoptWindDownPlans(); state?.seedTravelDefaults(); },
       partialize: (s) => ({
         profile: s.profile, snapshot: s.snapshot, baseline: s.baseline, config: s.config,
         scenarios: s.scenarios, activeScenarioId: s.activeScenarioId, primaryScenarioId: s.primaryScenarioId,

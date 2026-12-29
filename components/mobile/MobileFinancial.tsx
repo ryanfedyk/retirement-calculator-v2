@@ -6,6 +6,7 @@ import { type HorizonZoom, horizonCapYear, horizonZoomIn, horizonZoomOut } from 
 import { exitDateString } from "@/lib/exitDate";
 import { C } from "@/config/colors";
 import { useFinancialStore } from "@/store/useFinancialStore";
+import { useSettledFinancials } from "@/hooks/useSettledFinancials";
 import { useUIStore } from "@/store/useUIStore";
 import { runSimulationConverged, findCashflowFiPoint, netWorthToday, mortgagePaidOffDate, assessPlan, toDisplayDollars, findRetirementWindow } from "@/engine/calculator";
 import { runMonteCarlo } from "@/engine/montecarlo";
@@ -40,7 +41,8 @@ interface Props {
 }
 
 export default function MobileFinancial({ livePrices, onOpenConfig }: Props) {
-  const { config, snapshot } = useFinancialStore();
+  // Settled while typing, so keystrokes paint before the projection reruns.
+  const { config, snapshot } = useSettledFinancials();
   const dollarMode = useUIStore((s) => s.dollarMode);
   const inflationRate = config.market_assumptions.inflation_rate || 0;
   const dollarBasisLabel = dollarMode === "future" ? "future (nominal) dollars" : "today’s dollars";

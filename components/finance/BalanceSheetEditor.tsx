@@ -6,7 +6,8 @@ import { useFinancialStore } from "@/store/useFinancialStore";
 import TickerAutocomplete from "@/components/finance/TickerAutocomplete";
 import LinkedNumberField from "@/components/finance/LinkedNumberField";
 import type { LivePrices } from "@/components/finance/FinancialDashboard";
-import { Field, Num, Two, Section, inputStyle, labelStyle } from "@/components/mobile/sheetUI";
+import { Field, Num, Two, Section, GroupLabel, useSheetStyles } from "@/components/mobile/sheetUI";
+import { walletSummaries } from "@/lib/walletSummary";
 
 // ── The single balance-sheet editor ─────────────────────────────────────────
 // One implementation of the "what you own & owe" fields — holdings, cash, every
@@ -24,6 +25,7 @@ function HoldingRow({ inv, liveInfo, onUpdate, onRemove }: { inv: Holding; liveI
   const [editing, setEditing] = useState(false);
   const [shares, setShares] = useState(String(inv.shares));
   const [ret, setRet] = useState(inv.expected_return != null ? String(inv.expected_return) : "");
+  const { input: inputStyle, label: labelStyle } = useSheetStyles();
 
   if (editing) {
     return (
@@ -94,11 +96,14 @@ export default function BalanceSheetEditor({ livePrices = {}, defaultOpen = "hol
   const [newInv, setNewInv] = useState({ symbol: "", name: "", shares: "", ret: "7", retLinked: true });
   const sec = (id: string) => ({ openId, setOpenId, id });
   const holdings = snapshot.other_investments || [];
+  const { input: inputStyle, label: labelStyle } = useSheetStyles();
+  const sum = walletSummaries(snapshot, config, baseline, livePrices);
 
   return (
     <>
+      {full && <GroupLabel>Balance sheet</GroupLabel>}
       {/* ── Holdings (the investment allocation, incl. the concentrated position) ── */}
-      <Section title="Holdings" accent="#c4784e" {...sec("holdings")}>
+      <Section title="Holdings" accent="#c4784e" summary={sum.holdings} {...sec("holdings")}>
         {config.use_equity_comp && (
           <Field label="Concentrated / employer ticker">
             <TickerAutocomplete placeholder="e.g. GOOG" inputStyle={inputStyle} value={config.concentrated_symbol ?? ""}
@@ -140,7 +145,7 @@ export default function BalanceSheetEditor({ livePrices = {}, defaultOpen = "hol
       </Section>
 
       {/* ── Cash & retirement accounts ── */}
-      <Section title="Cash & retirement" accent={C.teal} {...sec("cash")}>
+      <Section title="Cash & retirement" accent={C.teal} summary={sum.cash} {...sec("cash")}>
         <Field label="Cash savings"><Num prefix="$" step={1000} value={snapshot.liquid_assets.cash_savings} onChange={v => updateNestedSnapshot("liquid_assets", { cash_savings: v })} /></Field>
         <Two>
           <Field label="401(k)"><Num prefix="$" step={1000} value={snapshot.retirement_assets.k401} onChange={v => updateNestedSnapshot("retirement_assets", { k401: v })} /></Field>
@@ -151,7 +156,7 @@ export default function BalanceSheetEditor({ livePrices = {}, defaultOpen = "hol
 
       {/* ── Home & debt (full balance sheet only) ── */}
       {full && (
-      <Section title="Home & debt" accent="#8a4fbf" {...sec("home")}>
+      <Section title="Home & debt" accent="#8a4fbf" summary={sum.home} {...sec("home")}>
         {housing !== "rent" && (
           <>
             <Two>
@@ -174,7 +179,7 @@ export default function BalanceSheetEditor({ livePrices = {}, defaultOpen = "hol
 
       {/* ── Education (529) — full sheet, only relevant with kids ── */}
       {full && kids.length > 0 && (
-        <Section title="529 college savings" accent="#56b4e9" {...sec("edu")}>
+        <Section title="529 college savings" accent="#56b4e9" summary={sum.edu} {...sec("edu")}>
           {(snapshot.education_assets?.accounts || []).map((acc, idx) => (
             <div key={acc.id || idx} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
               <input value={acc.name} onChange={e => { const a = [...(snapshot.education_assets.accounts || [])]; a[idx] = { ...acc, name: e.target.value }; updateNestedSnapshot("education_assets", { accounts: a }); }} style={{ ...inputStyle, flex: 1 }} />

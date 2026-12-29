@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { C } from "@/config/colors";
 
@@ -19,8 +19,71 @@ export const labelStyle: React.CSSProperties = {
   color: C.inkSoft, display: "block", marginBottom: 6,
 };
 
+// ── Density ───────────────────────────────────────────────────────────────────
+// "touch" (default) is the phone bottom sheet. "desktop" is the Your-finances
+// dialog on a computer: the same cards, sized for a mouse. Every card in that
+// dialog (these primitives and LeftPanel's own) reads this, so they match.
+export type SheetDensity = "touch" | "desktop";
+export const SheetDensityContext = createContext<SheetDensity>("touch");
+export const useSheetDensity = () => useContext(SheetDensityContext);
+
+export const desktopInputStyle: React.CSSProperties = {
+  ...inputStyle, borderRadius: 8, padding: "8px 10px", fontSize: 13,
+};
+export const desktopLabelStyle: React.CSSProperties = {
+  ...labelStyle, fontSize: 10, letterSpacing: "0.07em", marginBottom: 5,
+};
+/** Input and label styles for the current density. */
+export function useSheetStyles() {
+  const d = useSheetDensity();
+  return d === "desktop"
+    ? { input: desktopInputStyle, label: desktopLabelStyle, fieldGap: 12, affix: 13 }
+    : { input: inputStyle, label: labelStyle, fieldGap: 14, affix: 16 };
+}
+
+/** Small heading that groups the cards ("Cash flow", "Balance sheet"). */
+export function GroupLabel({ children, first }: { children: React.ReactNode; first?: boolean }) {
+  return (
+    <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.09em", color: C.inkFaint, margin: `${first ? 4 : 18}px 2px 8px` }}>
+      {children}
+    </div>
+  );
+}
+
+/** The header row shared by every card in Your finances (and the mobile sheets). */
+export function CardHeader({ title, accent, summary, open, onClick }: {
+  title: string; accent: string; summary?: React.ReactNode; open: boolean; onClick: () => void;
+}) {
+  const desk = useSheetDensity() === "desktop";
+  return (
+    <button onClick={onClick} aria-expanded={open} style={{
+      width: "100%", display: "flex", alignItems: "center", gap: 10,
+      padding: desk ? "13px 14px" : "16px", background: "transparent", border: "none", cursor: "pointer", textAlign: "left",
+    }}>
+      <span style={{ width: desk ? 3 : 4, height: desk ? 16 : 18, borderRadius: 2, background: accent, flexShrink: 0 }} />
+      <span style={{ fontSize: desk ? 14 : 15, fontWeight: 600, color: C.ink, flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</span>
+      {summary != null && summary !== "" && (
+        <span style={{ fontSize: desk ? 13 : 14, color: open ? C.inkFaint : C.inkSoft, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", flexShrink: 0 }}>{summary}</span>
+      )}
+      <ChevronDown size={desk ? 15 : 18} color={C.inkSoft} style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
+    </button>
+  );
+}
+
+/** The card shell around CardHeader + body. */
+export function CardShell({ open, children, header }: { open: boolean; header: React.ReactNode; children: React.ReactNode }) {
+  const desk = useSheetDensity() === "desktop";
+  return (
+    <div style={{ borderRadius: desk ? 12 : 16, border: `1px solid ${C.border}`, background: C.bgCard, marginBottom: desk ? 8 : 10, overflow: "hidden" }}>
+      {header}
+      {open && <div style={{ padding: desk ? "2px 14px 16px" : "0 16px 18px" }}>{children}</div>}
+    </div>
+  );
+}
+
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div style={{ marginBottom: 14 }}><span style={labelStyle}>{label}</span>{children}</div>;
+  const st = useSheetStyles();
+  return <div style={{ marginBottom: st.fieldGap }}><span style={st.label}>{label}</span>{children}</div>;
 }
 
 export function Num({ value, onChange, step = 1, prefix, suffix }: { value: number; onChange: (v: number) => void; step?: number; prefix?: string; suffix?: string }) {
@@ -29,21 +92,24 @@ export function Num({ value, onChange, step = 1, prefix, suffix }: { value: numb
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState<string>(String(value));
   useEffect(() => { if (!focused) setText(String(value)); }, [value, focused]);
+  const st = useSheetStyles();
+  const pad = st.affix === 16 ? 12 : 10;
   return (
     <div style={{ position: "relative" }}>
-      {prefix && <span style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: C.inkFaint, fontSize: 16 }}>{prefix}</span>}
+      {prefix && <span style={{ position: "absolute", left: pad, top: "50%", transform: "translateY(-50%)", color: C.inkFaint, fontSize: st.affix }}>{prefix}</span>}
       <input type="number" inputMode="decimal" step={step} value={focused ? text : String(value)}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onChange={e => { setText(e.target.value); onChange(e.target.value === "" ? 0 : +e.target.value); }}
-        style={{ ...inputStyle, paddingLeft: prefix ? 26 : 12, paddingRight: suffix ? 30 : 12 }} />
-      {suffix && <span style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", color: C.inkFaint, fontSize: 16 }}>{suffix}</span>}
+        style={{ ...st.input, paddingLeft: prefix ? pad + 14 : pad, paddingRight: suffix ? pad + 18 : pad }} />
+      {suffix && <span style={{ position: "absolute", right: pad, top: "50%", transform: "translateY(-50%)", color: C.inkFaint, fontSize: st.affix }}>{suffix}</span>}
     </div>
   );
 }
 
 export function TextInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
-  return <input value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} style={inputStyle} />;
+  const st = useSheetStyles();
+  return <input value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} style={st.input} />;
 }
 
 export function Toggle({ on, onChange, label, color = C.teal }: { on: boolean; onChange: (v: boolean) => void; label: string; color?: string }) {
@@ -66,23 +132,14 @@ export function Two({ children }: { children: React.ReactNode }) {
 }
 
 // ── Accordion section ─────────────────────────────────────────────────────────
-export function Section({ title, accent, openId, setOpenId, id, children }: {
-  title: string; accent: string; openId: string | null; setOpenId: (v: string | null) => void; id: string; children: React.ReactNode;
+export function Section({ title, accent, openId, setOpenId, id, summary, children }: {
+  title: string; accent: string; openId: string | null; setOpenId: (v: string | null) => void; id: string;
+  summary?: React.ReactNode; children: React.ReactNode;
 }) {
   const open = openId === id;
   return (
-    <div style={{ borderRadius: 16, border: `1px solid ${C.border}`, background: C.bgCard, marginBottom: 10, overflow: "hidden" }}>
-      <button onClick={() => setOpenId(open ? null : id)} style={{
-        width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
-        padding: "16px", background: "transparent", border: "none", cursor: "pointer",
-      }}>
-        <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ width: 4, height: 18, borderRadius: 2, background: accent }} />
-          <span style={{ fontSize: 15, fontWeight: 600, color: C.ink }}>{title}</span>
-        </span>
-        <ChevronDown size={18} color={C.inkSoft} style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
-      </button>
-      {open && <div style={{ padding: "0 16px 18px" }}>{children}</div>}
-    </div>
+    <CardShell open={open} header={<CardHeader title={title} accent={accent} summary={summary} open={open} onClick={() => setOpenId(open ? null : id)} />}>
+      {children}
+    </CardShell>
   );
 }

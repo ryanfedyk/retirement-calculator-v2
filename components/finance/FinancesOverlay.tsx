@@ -1,4 +1,5 @@
 "use client";
+import { SheetDensityContext } from "@/components/mobile/sheetUI";
 import { X, Wallet } from "lucide-react";
 import { C } from "@/config/colors";
 import { useUIStore } from "@/store/useUIStore";
@@ -72,7 +73,9 @@ export default function FinancesOverlay({ livePrices = {} }: { livePrices?: Live
         >
           <X size={16} />
         </button>
-        <LeftPanel variant="finances" livePrices={livePrices} />
+        <SheetDensityContext.Provider value="desktop">
+          <LeftPanel variant="finances" livePrices={livePrices} />
+        </SheetDensityContext.Provider>
       </div>
     </div>
   );

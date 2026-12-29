@@ -754,7 +754,7 @@ export default function LeftPanel({ livePrices = {}, variant = "sidebar", onClos
                 onChange={e => updateNestedConfig("spending", { monthly_lifestyle: +e.target.value })} />
               <div style={{ fontSize: 9, color: C.inkFaint, marginTop: 3 }}>Everyday living costs — excludes rent/mortgage, healthcare &amp; travel (set separately).</div>
             </div>
-            <RangeField label="Monthly Travel ($)" value={sp.travel_monthly ?? 0} min={0} max={10000} step={250} accent={C.warm}
+            <RangeField label="Monthly Travel" value={sp.travel_monthly ?? 0} min={0} max={10000} step={250} accent={C.warm} prefix="$" suffix="/mo"
               onChange={v => updateNestedConfig("spending", { travel_monthly: v })} />
             <div style={{ fontSize: 9, color: C.inkFaint, marginTop: -4 }}>Its age curve and empty-nest amount are under Your finances → Spending.</div>
 

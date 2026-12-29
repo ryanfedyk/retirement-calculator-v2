@@ -743,20 +743,15 @@ export default function LeftPanel({ livePrices = {}, variant = "sidebar", onClos
             <BaselineLinkBadge section="spending" />
 
             <div>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                <span style={{ fontSize: 12, color: C.inkMid }}>Monthly Spend</span>
-                <span style={{ fontSize: 12, fontWeight: 700, color: C.ink, fontVariantNumeric: "tabular-nums" }}>${sp.monthly_lifestyle.toLocaleString()}</span>
-              </div>
-              <input type="range" min={3000} max={35000} step={250} value={sp.monthly_lifestyle}
-                style={{ width: "100%", accentColor: C.warm, marginBottom: 6 }}
-                onChange={e => updateNestedConfig("spending", { monthly_lifestyle: +e.target.value })} />
-              <Input type="number" value={sp.monthly_lifestyle}
-                onChange={e => updateNestedConfig("spending", { monthly_lifestyle: +e.target.value })} />
+              <RangeField label="Monthly Spend" value={sp.monthly_lifestyle} min={0} max={35000} step={250} accent={C.warm} prefix="$" suffix="/mo"
+                onChange={v => updateNestedConfig("spending", { monthly_lifestyle: v })} />
               <div style={{ fontSize: 9, color: C.inkFaint, marginTop: 3 }}>Everyday living costs — excludes rent/mortgage, healthcare &amp; travel (set separately).</div>
             </div>
-            <RangeField label="Monthly Travel" value={sp.travel_monthly ?? 0} min={0} max={10000} step={250} accent={C.warm} prefix="$" suffix="/mo"
-              onChange={v => updateNestedConfig("spending", { travel_monthly: v })} />
-            <div style={{ fontSize: 9, color: C.inkFaint, marginTop: -4 }}>Its age curve and empty-nest amount are under Your finances → Spending.</div>
+            <div>
+              <RangeField label="Monthly Travel" value={sp.travel_monthly ?? 0} min={0} max={10000} step={250} accent={C.warm} prefix="$" suffix="/mo"
+                onChange={v => updateNestedConfig("spending", { travel_monthly: v })} />
+              <div style={{ fontSize: 9, color: C.inkFaint, marginTop: 3 }}>Its age curve and empty-nest amount are under Your finances → Spending.</div>
+            </div>
 
             <SectionDivider />
 

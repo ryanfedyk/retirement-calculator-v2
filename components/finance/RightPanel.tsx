@@ -1,5 +1,5 @@
 "use client";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, memo } from "react";
 import {
   ResponsiveContainer, AreaChart, Area, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
@@ -9,6 +9,7 @@ import HorizonZoomButton from "./HorizonZoomButton";
 import { type HorizonZoom, horizonCapYear, horizonZoomIn, horizonZoomOut } from "@/lib/horizonZoom";
 import { exitDateString } from "@/lib/exitDate";
 import { useFinancialStore } from "@/store/useFinancialStore";
+import { useSettledFinancials } from "@/hooks/useSettledFinancials";
 import { useUIStore } from "@/store/useUIStore";
 import { runSimulation, runSimulationConverged, findCashflowFiPoint, netWorthToday, mortgagePaidOffDate, assessPlan, toDisplayDollars, findRetirementWindow } from "@/engine/calculator";
 import type { TrajectoryPoint } from "@/engine/calculator";
@@ -153,8 +154,11 @@ interface Props {
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
-export default function RightPanel({ livePrices }: Props) {
-  const { snapshot, config, profile } = useFinancialStore();
+function RightPanel({ livePrices }: Props) {
+  // Settled (debounced while typing) values, so a keystroke in the finances
+  // panel paints immediately instead of waiting on the projection below.
+  const { snapshot, config } = useSettledFinancials();
+  const profile = useFinancialStore((s) => s.profile);
   const dollarMode = useUIStore((s) => s.dollarMode);
   const setPlanPanelOpen = useUIStore((s) => s.setPlanPanelOpen);
   const planPanelOpen = useUIStore((s) => s.planPanelOpen);
@@ -663,3 +667,5 @@ export default function RightPanel({ livePrices }: Props) {
     </main>
   );
 }
+
+export default memo(RightPanel);

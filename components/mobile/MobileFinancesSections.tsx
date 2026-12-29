@@ -9,7 +9,8 @@ import PlanHistory from "@/components/finance/PlanHistory";
 import BalanceSheetEditor from "@/components/finance/BalanceSheetEditor";
 import RsuGrantsEditor from "@/components/finance/RsuGrantsEditor";
 import type { LivePrices } from "@/components/finance/FinancialDashboard";
-import { Field, Num, Two, Section, Toggle, TextInput, money, inputStyle, labelStyle } from "./sheetUI";
+import { Field, Num, Two, Section, Toggle, TextInput, money, inputStyle, labelStyle, GroupLabel } from "./sheetUI";
+import { walletSummaries } from "@/lib/walletSummary";
 
 // The shared "Your finances" picture — cash-flow assumptions (income, company
 // equity, spending, life events, editing the shared **baseline**) plus the full
@@ -19,7 +20,8 @@ import { Field, Num, Two, Section, Toggle, TextInput, money, inputStyle, labelSt
 export default function MobileFinancesSections({ livePrices = {} }: { livePrices?: LivePrices }) {
   // "Your Finances" edits apply to the scenario you're viewing, not just the
   // baseline (so your rate/number changes actually move the plan) — see the store.
-  const { config, baseline, updateBaselineAndApply: updateBaseline, setEquityComp } = useFinancialStore();
+  const { config, baseline, snapshot, updateBaselineAndApply: updateBaseline, setEquityComp } = useFinancialStore();
+  const sum = walletSummaries(snapshot, config, baseline, livePrices);
   const ip = baseline.income_profile;
   const sp = baseline.spending;
   const ma = baseline.market_assumptions;
@@ -36,7 +38,8 @@ export default function MobileFinancesSections({ livePrices = {} }: { livePrices
       <PlanHistory livePrices={livePrices} />
 
       {/* ── Income (baseline cash flow) ── */}
-      <Section title="Income" accent="#4aab92" {...sec("income")}>
+      <GroupLabel first>Cash flow</GroupLabel>
+      <Section title="Income" accent="#4aab92" summary={sum.income} {...sec("income")}>
         <Field label="Gross Annual Salary"><Num prefix="$" step={1000} value={ip.gross_annual_salary} onChange={v => updateBaseline("income_profile", { gross_annual_salary: v })} /></Field>
         <Two>
           <Field label="Annual Raise (%)"><Num step={0.1} value={ip.income_growth_rate ?? 0} onChange={v => updateBaseline("income_profile", { income_growth_rate: v })} /></Field>
@@ -64,7 +67,7 @@ export default function MobileFinancesSections({ livePrices = {} }: { livePrices
       </Section>
 
       {/* ── Company Equity / RSUs (shared fact) ── */}
-      <Section title="Company Equity / RSUs" accent="#2a7a68" {...sec("equity")}>
+      <Section title="Company Equity / RSUs" accent="#2a7a68" summary={sum.equity} {...sec("equity")}>
         <Toggle label="I receive company equity (RSUs)" on={config.use_equity_comp === true} onChange={v => setEquityComp({ use_equity_comp: v })} />
         {config.use_equity_comp === true && (
           <>
@@ -95,7 +98,7 @@ export default function MobileFinancesSections({ livePrices = {} }: { livePrices
       </Section>
 
       {/* ── Spending (baseline cash flow) ── */}
-      <Section title="Spending" accent={C.warm} {...sec("spending")}>
+      <Section title="Spending" accent={C.warm} summary={sum.spending} {...sec("spending")}>
         <Field label="Monthly Lifestyle (excl. housing & healthcare)"><Num prefix="$" step={250} value={sp.monthly_lifestyle} onChange={v => updateBaseline("spending", { monthly_lifestyle: v })} /></Field>
         <div>
           <span style={labelStyle}>Housing</span>
@@ -124,7 +127,7 @@ export default function MobileFinancesSections({ livePrices = {} }: { livePrices
       </Section>
 
       {/* ── Life events (baseline) ── */}
-      <Section title="Life events" accent="#c4784e" {...sec("events")}>
+      <Section title="Life events" accent="#c4784e" summary={sum.events} {...sec("events")}>
         <div style={{ fontSize: 11, color: C.inkFaint, marginBottom: 10, lineHeight: 1.5 }}>
           One-off future costs (a home purchase, a big trip) — shared across every scenario. College costs auto-update from Profile → Family.
         </div>

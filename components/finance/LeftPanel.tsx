@@ -7,6 +7,8 @@ import RsuGrantsEditor from "./RsuGrantsEditor";
 import { C } from "@/config/colors";
 import { DEFAULT_SNAPSHOT, DEFAULT_SIM_CONFIG } from "@/config/sharedConfig";
 import { IRS_401K, amortizationMonths } from "@/engine/calculator";
+import { useSheetDensity, CardShell, CardHeader, GroupLabel, desktopInputStyle, desktopLabelStyle } from "@/components/mobile/sheetUI";
+import { walletSummaries } from "@/lib/walletSummary";
 import TickerAutocomplete from "./TickerAutocomplete";
 import LinkedNumberField from "./LinkedNumberField";
 import BaselineLinkBadge from "./BaselineLinkBadge";
@@ -32,12 +34,22 @@ const Card = ({ children }: { children: React.ReactNode }) => (
 
 // Collapsible config section — progressive disclosure so the long config list
 // is scannable. Independently toggles; essentials open by default.
-const AccCard = ({ id, title, color, openIds, toggle, children, hidden }: {
+const AccCard = ({ id, title, color, openIds, toggle, children, hidden, summary }: {
   id: string; title: string; color: string;
   openIds: Set<string>; toggle: (id: string) => void; children: React.ReactNode; hidden?: boolean;
+  summary?: string;
 }) => {
+  const density = useSheetDensity();
   if (hidden) return null;
   const open = openIds.has(id);
+  // In the Your-finances dialog, match the balance-sheet cards exactly.
+  if (density === "desktop") {
+    return (
+      <CardShell open={open} header={<CardHeader title={title} accent={color} summary={summary} open={open} onClick={() => toggle(id)} />}>
+        {children}
+      </CardShell>
+    );
+  }
   return (
     <div style={{ background: C.bgCard, border: `1px solid ${C.border}`, borderRadius: 10, marginBottom: 10, overflow: "hidden" }}>
       <button onClick={() => toggle(id)} style={{
@@ -55,11 +67,14 @@ const AccCard = ({ id, title, color, openIds, toggle, children, hidden }: {
   );
 };
 
-const FieldLabel = ({ children }: { children: React.ReactNode }) => (
-  <label style={{ fontSize: 9, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: C.inkFaint, display: "block", marginBottom: 4 }}>
-    {children}
-  </label>
-);
+const FieldLabel = ({ children }: { children: React.ReactNode }) => {
+  const desk = useSheetDensity() === "desktop";
+  return (
+    <label style={desk ? desktopLabelStyle : { fontSize: 9, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: C.inkFaint, display: "block", marginBottom: 4 }}>
+      {children}
+    </label>
+  );
+};
 
 const INPUT_STYLE: React.CSSProperties = {
   width: "100%", boxSizing: "border-box", border: `1px solid ${C.border}`,
@@ -72,13 +87,17 @@ const INPUT_STYLE: React.CSSProperties = {
 // back to "0" and you can never delete the leading zero). Text inputs keep the
 // plain controlled behavior.
 const Input = (props: React.InputHTMLAttributes<HTMLInputElement>) => {
-  const { value, onChange, type, style, ...rest } = props;
+  const { value, onChange, type, style: styleProp, ...rest } = props;
+  const desk = useSheetDensity() === "desktop";
+  // Caller overrides (widths, alignment) still win, but font and padding follow
+  // the dialog's density so every field in Your finances matches.
+  const style = desk ? { ...styleProp, ...pickTypography(desktopInputStyle) } : styleProp;
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState<string>(value == null ? "" : String(value));
   useEffect(() => { if (!focused) setText(value == null ? "" : String(value)); }, [value, focused]);
 
   if (type !== "number") {
-    return <input {...props} style={{ ...INPUT_STYLE, ...style }} />;
+    return <input {...rest} type={type} value={value} onChange={onChange} style={{ ...(desk ? desktopInputStyle : INPUT_STYLE), ...style }} />;
   }
   return (
     <input
@@ -88,10 +107,14 @@ const Input = (props: React.InputHTMLAttributes<HTMLInputElement>) => {
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onChange={e => { setText(e.target.value); onChange?.(e); }}
-      style={{ ...INPUT_STYLE, ...style }}
+      style={{ ...(desk ? desktopInputStyle : INPUT_STYLE), ...style }}
     />
   );
 };
+
+const pickTypography = (st: React.CSSProperties): React.CSSProperties => ({
+  fontSize: st.fontSize, padding: st.padding, borderRadius: st.borderRadius,
+});
 
 const Checkbox = ({
   checked, onChange, label, id,
@@ -224,6 +247,7 @@ export default function LeftPanel({ livePrices = {}, variant = "sidebar", onClos
   // "Your Finances" edits your real numbers, so they apply to the scenario you're
   // viewing (updateBaselineAndApply), not just the baseline — see the store.
   const { config, snapshot, profile, baseline, updateNestedConfig, updateNestedSnapshot, updateConfig, updateBaselineAndApply: updateBaseline, setEquityComp, setChildren } = useFinancialStore();
+  const wallet = showFacts ? walletSummaries(snapshot, config, baseline, livePrices ?? {}) : null;
   const kids = profile.children;
   const thisYear = new Date().getFullYear();
   const age = thisYear - (config.birth_year || 1985);
@@ -316,7 +340,8 @@ export default function LeftPanel({ livePrices = {}, variant = "sidebar", onClos
 
 
         {/* ── Income (baseline cash flow) ── */}
-        <AccCard {...acc("fin_income")} hidden={!showFacts} title="Income" color="#4aab92">
+        {showFacts && <GroupLabel first>Cash flow</GroupLabel>}
+        <AccCard {...acc("fin_income")} hidden={!showFacts} title="Income" color="#4aab92" summary={wallet?.income}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div>
               <FieldLabel>Gross Annual Salary</FieldLabel>
@@ -364,7 +389,7 @@ export default function LeftPanel({ livePrices = {}, variant = "sidebar", onClos
         </AccCard>
 
         {/* ── Company Equity / RSUs (shared fact) ── */}
-        <AccCard {...acc("fin_equity")} hidden={!showFacts} title="Company Equity / RSUs" color="#2a7a68">
+        <AccCard {...acc("fin_equity")} hidden={!showFacts} title="Company Equity / RSUs" color="#2a7a68" summary={wallet?.equity}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontSize: 11, color: C.inkMid }}>I receive company equity (RSUs)</span>
@@ -424,7 +449,7 @@ export default function LeftPanel({ livePrices = {}, variant = "sidebar", onClos
         </AccCard>
 
         {/* ── Spending (baseline cash flow) ── */}
-        <AccCard {...acc("fin_spending")} hidden={!showFacts} title="Spending" color={C.warm}>
+        <AccCard {...acc("fin_spending")} hidden={!showFacts} title="Spending" color={C.warm} summary={wallet?.spending}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div><FieldLabel>Monthly Lifestyle (excl. housing, healthcare &amp; travel)</FieldLabel>
               <Input type="number" step={250} value={bsp.monthly_lifestyle}
@@ -467,7 +492,7 @@ export default function LeftPanel({ livePrices = {}, variant = "sidebar", onClos
         </AccCard>
 
         {/* ── Life Events (baseline) ── */}
-        <AccCard {...acc("fin_events")} hidden={!showFacts} title="Life Events" color="#c4784e">
+        <AccCard {...acc("fin_events")} hidden={!showFacts} title="Life Events" color="#c4784e" summary={wallet?.events}>
           <div style={{ fontSize: 10, color: C.inkFaint, marginBottom: 10, lineHeight: 1.5 }}>
             One-off future costs (a home purchase, a big trip) — shared across every scenario. College costs auto-update from Profile → Family.
           </div>

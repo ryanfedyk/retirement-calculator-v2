@@ -153,6 +153,17 @@ export interface SimulationConfiguration {
     // docs written by older clients, still project correctly.
     sell_home_year?: number;   // 0/undefined = never sell
     rent_after_sale?: number;  // monthly rent (today's $) once sold
+    // Travel — its own monthly budget, separate from monthly_lifestyle (today's $).
+    // Switches to the empty-nest amount with the rest of spending, and can follow
+    // an age curve: full amount until the peak, a boosted peak, then a taper.
+    travel_monthly?: number;            // 0/undefined = no travel budget
+    travel_empty_nest_monthly?: number; // after the empty-nest year (defaults to travel_monthly)
+    travel_curve?: boolean;             // shape by age (default true when a budget is set)
+    travel_peak_start_age?: number;     // peak years begin (default 50)
+    travel_peak_end_age?: number;       // peak years end (default 59)
+    travel_peak_pct?: number;           // spend during the peak, % of the budget (default 125)
+    travel_taper_end_age?: number;      // the taper reaches its floor at this age (default 70)
+    travel_late_pct?: number;           // spend from then on, % of the budget (default 25)
     ltc_annual_cost?: number;  // Long-term care: annual cost in today's $ (0 = not modeled)
     ltc_start_age?: number;    // Age the LTC episode begins (default 80)
     ltc_years?: number;        // Duration of the LTC episode in years (default 3)
@@ -264,6 +275,7 @@ export interface TrajectoryPoint {
   accumulatedReturns: number;
   mortgagePayment: number;
   lifestyleExpense: number;
+  travelExpense: number;          // the travel budget for this point, annualised (today's $)
   socialSecurityIncome: number;
   educationAssets: number;
 }
@@ -1018,7 +1030,11 @@ const simulate = (
       : config.spending.monthly_lifestyle)
       * (survivorMode ? survivorSpendFactor : 1); // a survivor household spends less
 
-    let expense = baseMonthlySpend; // already in today's dollars (real model)
+    // Travel: its own budget on its own age curve (empty-nest amount once the nest empties).
+    const inEmptyNest = useEmptyNest && currentYear >= emptyNestYear;
+    const travelMonthly = travelMonthlyAt(config.spending, currentAge, inEmptyNest) * (survivorMode ? survivorSpendFactor : 1);
+
+    let expense = baseMonthlySpend + travelMonthly; // already in today's dollars (real model)
 
     // Social Security — up to 85% of benefits are federally taxable; NY exempts
     // SS entirely (so we compute federal-only by passing state 'NONE'). The
@@ -1519,7 +1535,7 @@ const simulate = (
     // SWR below). A mortgage is finite, so its payment stays OUT of recurring
     // expenses and instead its remaining balance is added as a lump to pay off.
     const monthlyRentExpense  = (effectiveIsRent || homeRentedOut) ? rentMonthly : 0;
-    const annualExpenses      = (baseMonthlySpend + selfPaidHealthcare + monthlyRentExpense) * 12;
+    const annualExpenses      = (baseMonthlySpend + travelMonthly + selfPaidHealthcare + monthlyRentExpense) * 12;
     // Passive income is netted at a RETIREMENT tax rate for the target — rental
     // taxed as the household's own ordinary income (no salary stacked on top).
     // Using the current-year rate would tax rental at a high working marginal rate
@@ -1625,6 +1641,7 @@ const simulate = (
       accumulatedReturns: 0,
       mortgagePayment:    Math.round((effectiveIsRent ? rentMonthly : (hasMortgage ? config.spending.mortgage_payment / inflationMultiplier : 0)) * 12),
       lifestyleExpense:   Math.round(baseMonthlySpend * 12),
+      travelExpense:      Math.round(travelMonthly * 12),
       socialSecurityIncome: Math.round(socialSecurityIncome * 12),
       educationAssets:    Math.round(current529),
     });
@@ -1779,6 +1796,28 @@ export function mortgagePaidOffDate(points: TrajectoryPoint[]): string | null {
  * the prior-year MAGI proxy. This is the hot path — the FI-date scan and Monte
  * Carlo call it many times — so it stays a single pass.
  */
+/** The travel curve's multiplier at an age: 100% before the peak, the peak %
+ *  through the peak years, then a straight-line taper to the later-life % by
+ *  `travel_taper_end_age`, held from then on. 1 when the curve is off. */
+export function travelCurveFactor(sp: SimulationConfiguration["spending"], age: number): number {
+  if (sp.travel_curve === false) return 1;
+  const peakStart = sp.travel_peak_start_age ?? 50;
+  const peakEnd = Math.max(peakStart, sp.travel_peak_end_age ?? 59);
+  const taperEnd = Math.max(peakEnd + 1, sp.travel_taper_end_age ?? 70);
+  const peak = (sp.travel_peak_pct ?? 125) / 100;
+  const late = (sp.travel_late_pct ?? 25) / 100;
+  if (age < peakStart) return 1;
+  if (age <= peakEnd) return peak;
+  if (age >= taperEnd) return late;
+  return peak + (late - peak) * ((age - peakEnd) / (taperEnd - peakEnd));
+}
+
+/** Monthly travel spend (today's $) at an age, before any survivor adjustment. */
+export function travelMonthlyAt(sp: SimulationConfiguration["spending"], age: number, emptyNest: boolean): number {
+  const base = emptyNest ? (sp.travel_empty_nest_monthly ?? sp.travel_monthly ?? 0) : (sp.travel_monthly ?? 0);
+  return base > 0 ? base * travelCurveFactor(sp, age) : 0;
+}
+
 export const runSimulation = (
   snapshot: FinancialSnapshot,
   config: SimulationConfiguration,

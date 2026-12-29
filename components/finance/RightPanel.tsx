@@ -300,6 +300,7 @@ export default function RightPanel({ livePrices }: Props) {
       rentalNet:        pt.rentalIncomeNet,
       socialSecurity:   pt.socialSecurityNet,
       lifestyleExpense: pt.lifestyleExpense || 0,
+      travelExpense:    pt.travelExpense    || 0,
       healthcareCost:   pt.healthcareCost   || 0,
       mortgagePayment:  pt.mortgagePayment  || 0,
     }));
@@ -594,6 +595,7 @@ export default function RightPanel({ livePrices }: Props) {
                 {chartView === "expenses" && (
                   <>
                     <Area type="monotone" dataKey="lifestyleExpense" stackId="1" stroke={C.teal}    fill={C.teal}    fillOpacity={0.7} name="Lifestyle" />
+                    <Area type="monotone" dataKey="travelExpense"    stackId="1" stroke="#c9962a"   fill="#c9962a"   fillOpacity={0.7} name="Travel" />
                     <Area type="monotone" dataKey="healthcareCost"   stackId="1" stroke="#c4784e"   fill="#c4784e"   fillOpacity={0.7} name="Healthcare" />
                     <Area type="monotone" dataKey="mortgagePayment"  stackId="1" stroke="#9bbdb4"   fill="#9bbdb4"   fillOpacity={0.7} name={config.spending.housing_type === "rent" ? "Rent" : "Mortgage"} />
                   </>

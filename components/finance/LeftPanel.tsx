@@ -11,6 +11,7 @@ import TickerAutocomplete from "./TickerAutocomplete";
 import LinkedNumberField from "./LinkedNumberField";
 import BaselineLinkBadge from "./BaselineLinkBadge";
 import RangeField from "./RangeField";
+import TravelBudgetEditor from "./TravelBudgetEditor";
 import PlanHistory from "./PlanHistory";
 import type { LivePrices } from "./FinancialDashboard";
 
@@ -425,9 +426,13 @@ export default function LeftPanel({ livePrices = {}, variant = "sidebar", onClos
         {/* ── Spending (baseline cash flow) ── */}
         <AccCard {...acc("fin_spending")} hidden={!showFacts} title="Spending" color={C.warm}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div><FieldLabel>Monthly Lifestyle (excl. housing &amp; healthcare)</FieldLabel>
+            <div><FieldLabel>Monthly Lifestyle (excl. housing, healthcare &amp; travel)</FieldLabel>
               <Input type="number" step={250} value={bsp.monthly_lifestyle}
                 onChange={e => updateBaseline("spending", { monthly_lifestyle: +e.target.value || 0 })} /></div>
+            <SectionDivider />
+            <TravelBudgetEditor sp={bsp} onChange={(u) => updateBaseline("spending", u)}
+              birthYear={config.birth_year || 1985} hasKids={kids.length > 0} currentYear={new Date().getFullYear()} />
+            <SectionDivider />
             <div>
               <FieldLabel>Housing</FieldLabel>
               <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
@@ -747,8 +752,11 @@ export default function LeftPanel({ livePrices = {}, variant = "sidebar", onClos
                 onChange={e => updateNestedConfig("spending", { monthly_lifestyle: +e.target.value })} />
               <Input type="number" value={sp.monthly_lifestyle}
                 onChange={e => updateNestedConfig("spending", { monthly_lifestyle: +e.target.value })} />
-              <div style={{ fontSize: 9, color: C.inkFaint, marginTop: 3 }}>Everyday living costs — excludes rent/mortgage &amp; healthcare (set separately).</div>
+              <div style={{ fontSize: 9, color: C.inkFaint, marginTop: 3 }}>Everyday living costs — excludes rent/mortgage, healthcare &amp; travel (set separately).</div>
             </div>
+            <RangeField label="Monthly Travel ($)" value={sp.travel_monthly ?? 0} min={0} max={10000} step={250} accent={C.warm}
+              onChange={v => updateNestedConfig("spending", { travel_monthly: v })} />
+            <div style={{ fontSize: 9, color: C.inkFaint, marginTop: -4 }}>Its age curve and empty-nest amount are under Your finances → Spending.</div>
 
             <SectionDivider />
 

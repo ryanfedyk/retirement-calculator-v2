@@ -225,7 +225,7 @@ export default function LifeCalendar({ data, config }: Props) {
                     <Home size={9} /> Expense
                   </span>
                   <span style={{ fontWeight: 600, color: C.warm }}>
-                    −${((hoveredPoint.lifestyleExpense + hoveredPoint.healthcareCost + hoveredPoint.mortgagePayment) / 1000).toFixed(0)}k
+                    −${((hoveredPoint.lifestyleExpense + (hoveredPoint.travelExpense || 0) + hoveredPoint.healthcareCost + hoveredPoint.mortgagePayment) / 1000).toFixed(0)}k
                   </span>
                 </div>
               </div>

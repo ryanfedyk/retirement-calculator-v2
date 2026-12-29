@@ -299,6 +299,13 @@ export function buildScenarioReport(input: ScenarioReportInput): string {
     const enSpend = sp.empty_nest_linked !== false ? sp.monthly_lifestyle * 0.85 : (sp.empty_nest_monthly_spend ?? sp.monthly_lifestyle * 0.85);
     p(`- Empty-nest spend from ${sp.empty_nest_year ?? "—"}: ${usd(enSpend)}/mo (${sp.empty_nest_linked !== false ? "−15% of lifestyle" : "custom"}).`);
   }
+  if ((sp.travel_monthly ?? 0) > 0) {
+    const nest = config.children?.length && sp.use_empty_nest !== false ? `, then ${usd(sp.travel_empty_nest_monthly ?? sp.travel_monthly ?? 0)}/mo from the empty-nest year (${sp.empty_nest_year ?? "—"})` : "";
+    const curve = sp.travel_curve === false
+      ? "flat (no age curve)"
+      : `on an age curve: 100% until ${sp.travel_peak_start_age ?? 50}, ${sp.travel_peak_pct ?? 125}% from ${sp.travel_peak_start_age ?? 50} to ${sp.travel_peak_end_age ?? 59}, then a straight-line taper to ${sp.travel_late_pct ?? 25}% by ${sp.travel_taper_end_age ?? 70}, held after`;
+    p(`- Travel (its own budget, separate from lifestyle): **${usd(sp.travel_monthly ?? 0)}/mo**${nest}; ${curve}. Counts toward expenses and the FI number like lifestyle spend.`);
+  }
   p(`- Self-paid healthcare: ${usd(sp.healthcare_premium)}/mo (treat as **total** healthcare spend — premiums, deductibles, dental, vision — not just premium; they're not modeled as separate lines), rising at CPI + ${pct(ma.healthcare_inflation_premium ?? 2)} real/yr. $0 while employer-covered; pre-65 self-paid cost floored at 50% of the unsubsidized premium (a user-side assumption, not an ACA rule).`);
   if (isRent) {
     p(`- Rent: ${usd(sp.mortgage_payment)}/mo — a **perpetual** real expense (rises with inflation, never ends, no balance to amortize).`);

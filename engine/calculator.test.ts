@@ -7,7 +7,13 @@ import { DEFAULT_SIM_CONFIG, DEFAULT_SNAPSHOT } from "@/config/sharedConfig";
 
 // Deep-clone the shared blank-slate defaults so each test can tweak freely
 // without leaking state between cases.
-const baseConfig = (): SimulationConfiguration => structuredClone(DEFAULT_SIM_CONFIG);
+// These tests isolate other behaviours with hand-tuned spending, so the travel
+// budget (on by default) is switched off here; travel has its own tests below.
+const baseConfig = (): SimulationConfiguration => {
+  const c = structuredClone(DEFAULT_SIM_CONFIG);
+  c.spending = { ...c.spending, travel_monthly: 0, travel_empty_nest_monthly: 0 };
+  return c;
+};
 const baseSnap   = (): FinancialSnapshot      => structuredClone(DEFAULT_SNAPSHOT);
 
 const YEAR = new Date().getFullYear();
